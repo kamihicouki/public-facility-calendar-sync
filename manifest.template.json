@@ -3,7 +3,7 @@
   "minimum_chrome_version": "116",
   "name": "公共施設予約カレンダー同期｜神戸市あじさいネット",
   "description": "体育館やテニスコートなどの公共施設予約を Google カレンダーに同期。種目・施設名で絞り込み、サイドパネルで予定の追加・変更・削除を確認してから反映できます。",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "action": {
     "default_title": "公共施設予約カレンダー同期",
     "default_icon": {

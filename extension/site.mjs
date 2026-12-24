@@ -36,6 +36,45 @@ export function inspectSite(command, doc, site) {
     const date = o.text.normalize('NFKC').match(/(\d{4})年(\d{1,2})月/)
     return date ? date[1]+date[2].padStart(2,'0') : ''
   }
+  const displayName = doc.body.innerText.match(/利用者名[：:][ \u3000\t]*([^\r\n\t]+)/)?.[1].trim() || ''
+  const source = displayName.normalize('NFKC') || body.match(/利用者名:\s*([^\r\n\t]+)/)?.[1].trim() || ''
+  if (command?.action === 'detail') {
+    // 一覧の同一ドキュメント・同じ利用者・表示中の有効な予約だけを照会する。
+    if (!form || !ym) return error('予約一覧に戻って再取得してください。')
+    const endpoint = new URL(form.action, doc.URL)
+    if (osaka || !source || source !== command.source || ym?.value !== command.month ||
+        endpoint.origin !== new URL(doc.URL).origin ||
+        !/^\/(?:ajisai\/)?yoyaku\/(?:RiyoshaYoyakuList|YoyakuQuery)\.cgi$/.test(endpoint.pathname) ||
+        !Array.from(form.querySelectorAll('tr[onclick]')).some(tr=>
+          tr.getAttribute('onclick').match(/'selectedYoyakuUniqKey',\s*'Enter',\s*'([^']+)'/)?.[1] === command.key &&
+          !tr.innerText.includes('【取消済み】')))
+      return error('予約詳細の照会条件が変わりました。再取得してください。')
+    const data = new URLSearchParams(new doc.defaultView.FormData(form))
+    data.set('action','Enter')
+    data.set('txtFunctionCode','')
+    data.set('selectedYoyakuUniqKey',command.key)
+    return doc.defaultView.fetch(endpoint.href, {
+      method:'POST', body:data, credentials:'same-origin', redirect:'error',
+      cache:'no-store', signal:AbortSignal.timeout(15000)
+    }).then(async response=>{
+      if (!response.ok) throw Error()
+      const charset = response.headers.get('content-type')?.match(/charset=["']?([\w-]+)/i)?.[1] || doc.characterSet
+      const html = new TextDecoder(charset).decode(await response.arrayBuffer())
+      const plain = html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi,' ')
+        .replace(/<[^>]+>|&nbsp;|&#160;/gi,' ')
+      const key = html.match(/name=["']selectedYoyakuUniqKey["'][^>]*?value=["']([^"']+)["']/i)?.[1]
+      if (key && key !== command.key) throw Error()
+      const name = plain.match(/利用者名\s*[：:]\s*([^\r\n]+)/)?.[1]?.trim()
+      if (name && name.normalize('NFKC').trim() !== source &&
+          !name.normalize('NFKC').startsWith(source+' ')) throw Error()
+      const date = plain.match(/申込日\s*[：:]\s*(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日(?:\s*[（(]\s*([日月火水木金土])\s*[）)])?/)
+      if (!date || /type\s*=\s*["']password/i.test(html)) throw Error()
+      const [,y,m,d,weekday] = date
+      const value = new Date(Date.UTC(+y,+m-1,+d))
+      if (value.getUTCMonth() !== +m-1 || value.getUTCDate() !== +d) throw Error()
+      return {applicationDate:y+'年'+Number(m)+'月'+Number(d)+'日'+(weekday?'('+weekday+')':'')}
+    }).catch(()=>error('予約詳細の申込日を確認できません。予約一覧から再取得してください。'))
+  }
   if (command) {
     let link
     if (command.action === 'continue' && paused)
@@ -72,10 +111,10 @@ export function inspectSite(command, doc, site) {
     const key = tr.getAttribute('onclick')?.match(/'selectedYoyakuUniqKey',\s*'Enter',\s*'([^']+)'/)?.[1]
     if (/抽選|仮予約|申請中|キャンセル待ち/.test(cells[4]))
       return error('未確定の予約を含むため照合を中止しました。')
-    rows.push({ key, date: cells[0].split('\n')[0], place: cells[1], time: cells[2], genre: cells[3] })
+    rows.push({ key, date: cells[0].split('\n')[0], place: cells[1], time: cells[2], genre: cells[3], fee: cells[4], displayName })
   }
   return {
-    source: body.match(/利用者名:\s*([^\r\n\t]+)/)?.[1].trim() || '',
+    source,
     kind: 'list', months: Array.from(ym.options, monthOf), month: monthOf(ym.selectedOptions[0]),
     size: size.value, order: order?.value ?? null, next: !!next, rows,
     counts: empty ? [0,0] : totals?.slice(1).map(Number), range: range?.slice(1).map(Number)
@@ -93,6 +132,7 @@ export function sourceTab(tabId, site) {
     }
     if (command) {
       const result = await run(command, documentId)
+      if (command.action === 'detail') return result?.result
       if (!result?.result?.clicked) throw Error('画面の操作に失敗しました。')
       const until = Date.now() + 30000
       while (Date.now() < until) {
@@ -143,7 +183,8 @@ export async function parseRow(row, month, siteId = 'ajisai') {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(siteId + '-v1:' + row.key))
   const id = 'a1' + Array.from(new Uint8Array(digest), x => x.toString(16).padStart(2,'0')).join('')
   const stamp = clock => new Date(date + 'T' + clock + ':00+09:00').toISOString()
-  return { id, siteId, date, start, end, from: stamp(start), to: stamp(end), place, genre: row.genre }
+  return { id, siteId, reservationId:row.key, riyoshaName:row.displayName || '', fee:row.fee || '',
+    date, start, end, from: stamp(start), to: stamp(end), timeLabel: row.time.replace(/\s+/g,' ').trim(), place, genre: row.genre }
 }
 
 export async function collect(step, months, progress = () => {}, source = undefined, siteId = 'ajisai') {
@@ -170,6 +211,13 @@ export async function collect(step, months, progress = () => {}, source = undefi
         if (!r) continue
         if (ids.has(r.id)) throw Error('同じ予約キーが再出現しました。再取得してください。')
         ids.add(r.id)
+        if (siteId === 'ajisai' && source) {
+          progress(month + ' ・ 予約詳細 ' + (active+1) + ' / ' + used + ' 件目を確認中')
+          const detail = await step({action:'detail', key:raw.key, month, source})
+          if (!detail?.applicationDate) throw Error('申込日が取得できません。再取得してください。')
+          r.applicationDate = detail.applicationDate
+          r.riyoshaName ||= source
+        }
         reservations.push(r)
         active++
       }
