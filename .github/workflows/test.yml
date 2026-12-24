@@ -1,0 +1,16 @@
+name: Tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 構文とテストを確認
+        run: |
+          for file in extension/*.mjs extension/*.js test/*.mjs configure.mjs; do node --check "$file"; done
+          node --test test/*.test.mjs

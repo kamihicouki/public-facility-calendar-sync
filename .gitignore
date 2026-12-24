@@ -1,0 +1,18 @@
+# 環境ごとの設定と調査記録
+/extension/manifest.json
+/OBSERVATIONS.md
+*.local.*
+.env*
+*.pem
+*.key
+*.p12
+*.crx
+*.zip
+*.csv
+*.ics
+*.log
+*credentials*.json
+*client_secret*.json
+*token*.json
+node_modules/
+.DS_Store

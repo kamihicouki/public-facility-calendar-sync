@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "minimum_chrome_version": "116",
+  "name": "あじさいネット 予約同期",
+  "description": "照会した予約を確認してから、選んだ Google カレンダーへ反映します。",
+  "version": "0.4.1",
+  "action": {
+    "default_title": "予約同期"
+  },
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "identity",
+    "sidePanel"
+  ],
+  "host_permissions": [
+    "https://www.googleapis.com/*"
+  ],
+  "oauth2": {
+    "scopes": [
+      "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+      "https://www.googleapis.com/auth/calendar.events"
+    ]
+  },
+  "side_panel": {
+    "default_path": "sync.html"
+  }
+}

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>予約同期 ｜ あじさいネット</title>
+<link rel="stylesheet" href="style.css">
+<main>
+<header>
+<svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true">
+<rect width="36" height="36" rx="10" fill="#3946a4"/>
+<g fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+<rect x="8" y="10" width="20" height="18" rx="3"/><path d="M8 15h20M13 7v5m10-5v5M14 21l3 3 6-6"/></g></svg>
+<div><small>あじさいネット</small><h1>予約同期</h1></div>
+<button id="connect" class="outline">Google に接続</button>
+</header>
+<section id="settings">
+<label>同期先カレンダー<select id="calendar" disabled><option value="">接続して選択</option></select></label>
+<details id="account" hidden><summary>カレンダー ID</summary><small id="identifier"></small></details>
+<div id="period" role="group" aria-label="取得期間">
+<div class="line"><strong>取得期間</strong><button data-shift="-6" aria-label="前の6か月">‹</button><button data-shift="6" aria-label="次の6か月">›</button></div>
+<div id="presets"><button data-from="0" data-length="1">今月</button><button data-from="1" data-length="3">来月から3か月</button><button data-from="0" data-length="6">今月から半年</button></div>
+<div id="monthGrid"></div>
+<output id="range" aria-live="polite"></output>
+<small id="monthHint"></small>
+</div>
+<button id="scan" disabled>同期する</button>
+<small>予約にない予定は削除候補になります。残したい予定の先頭に # を付けてください。確認するまで変更されません。</small>
+</section>
+<p id="message" role="status"></p>
+<section id="preview" hidden>
+<small id="source"></small>
+<div class="line"><h2 id="target"></h2><button id="edit" class="outline">条件変更</button></div>
+<details><summary id="totals"></summary><div id="report"></div><small id="targetId"></small></details>
+<section id="cleanup" hidden>
+<div class="line"><h2>カレンダーの予定</h2><span id="protectedCount"></span></div>
+<p id="zero"></p>
+<details id="orphans">
+<summary id="orphanCount"></summary>
+<div class="line"><button id="removeAll" class="outline">全件選択</button><button id="keepAll" class="outline">全件解除</button></div>
+<div id="orphanList"></div>
+</details>
+<details id="ambiguous">
+<summary id="heldCount"></summary>
+<small>対応する可能性のある予約があります。無関係と確認できた予定だけ個別に選んでください。</small>
+<div id="heldList"></div>
+</details>
+</section>
+<div id="tools">
+<div class="line"><label for="filter">表示</label><select id="filter"></select></div>
+<div class="line"><label for="bulk">一括</label>
+<select id="bulk">
+<option value="link">一致した予定に関連付け</option>
+<option value="update">変更のある予定を更新</option>
+<option value="clear">変更しない</option>
+<option value="create">別の予定として作成</option>
+</select>
+<button id="choose">選択</button></div>
+<small id="hint"></small>
+</div>
+<div id="rows"></div>
+<p id="empty" hidden>該当する予約はありません。</p>
+<footer>
+<div id="count" role="status"></div>
+<button id="apply" disabled>選択した内容を反映</button>
+</footer>
+</section>
+<dialog id="confirm" aria-labelledby="confirmTitle">
+<h2 id="confirmTitle"></h2>
+<p id="summary"></p>
+<div id="confirmBody">
+<p id="warning"></p>
+<div id="deleteList"></div>
+</div>
+<form method="dialog" class="line"><button class="outline" value="cancel" autofocus>戻る</button><button value="yes" id="commit">反映する</button></form>
+</dialog>
+</main>
+<script type="module" src="sync.mjs"></script>
+</html>
