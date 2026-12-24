@@ -1,36 +1,54 @@
+export const sites = [
+  {id:'ajisai', name:'神戸市 あじさいネット', root:'https://shisetsu-yoyaku.jp/ajisai/'},
+  {id:'osakashi', name:'大阪市 OPAS', root:'https://reserve.opas.jp/osakashi/'}
+]
+
+export const siteFor = url => sites.find(site => url?.startsWith(site.root))
+
 // executeScript で元タブに渡すため、外部変数を参照しない。
-export function inspectSite(command, doc = document) {
-  if (doc === globalThis.document && !doc.URL.startsWith('https://shisetsu-yoyaku.jp/ajisai/'))
-    return { error: 'あじさいネットの元タブを確認してください。' }
+export function inspectSite(command, doc, site) {
+  doc ??= document
+  const osaka = site?.id === 'osakashi'
+  if (doc === globalThis.document && (!site || !doc.URL.startsWith(site.root)))
+    return { error: '予約サイトの元タブを確認してください。' }
   const body = doc.body.innerText.normalize('NFKC')
   const error = message => ({ error: message })
-  const form = doc.querySelector('form[name="yoyaku.RiyoshaYoyakuList.Form"]')
+  const label = a => (a.innerText || a.querySelector('img')?.alt || '').replace(/\s/g,'')
+  const findLink = (root,re) => osaka && Array.from(root.querySelectorAll('a')).find(a=>re.test(label(a)))
+  const form = doc.querySelector('form[name="yoyaku.RiyoshaYoyakuList.Form"]') ||
+    (osaka && body.includes('予約一覧照会') && body.includes('利用年月') ? doc.querySelector('select')?.form : null)
   const paused = body.includes('現在、一時停止中です。')
-  const menu = doc.querySelector('a[onclick*="YoyakuQuery"]')
+  const menu = doc.querySelector('a[onclick*="YoyakuQuery"]') || findLink(doc,/^予約照会・取消/)
   const back = doc.querySelector('a[onclick*="BackToMenu"]')
   if (!form && !paused && !menu && !back) {
     if (/メンテナンス中|ただいま.*メンテナンス/.test(body)) return error('メンテナンス中です。終了後に再実行してください。')
     if (doc.querySelector('input[type=password]') || /ログイン|タイムアウト/.test(body))
-      return error('本人があじさいネットにログインしてからやり直してください。')
+      return error('本人が予約サイトにログインしてからやり直してください。')
     return error('予約照会の入口が見つかりません。処理選択画面に戻ってください。')
   }
-  const ym = form?.querySelector('[name=riyoShinseiYM]')
-  const size = form?.querySelector('[name=reqDisplayInfoNum]')
+  const selectors = osaka && form ? Array.from(form.querySelectorAll('select')) : []
+  const ym = form?.querySelector('[name=riyoShinseiYM]') || selectors.find(el=>/年.*月/.test(el.options[0]?.text))
+  const size = form?.querySelector('[name=reqDisplayInfoNum]') || selectors.find(el=>Array.from(el.options).some(o=>o.text.trim()==='50'))
   const order = form?.querySelector('[name=reqDisplayInfoOrder]')
   const next = form?.querySelector('a[onclick*="NextPage"]')
+  const monthOf = o => {
+    if (!osaka || /^\d{6}$/.test(o.value)) return o.value
+    const date = o.text.normalize('NFKC').match(/(\d{4})年(\d{1,2})月/)
+    return date ? date[1]+date[2].padStart(2,'0') : ''
+  }
   if (command) {
     let link
     if (command.action === 'continue' && paused)
       link = doc.querySelector('form[name="menu.PauseRiyoshaInfo.Form"] a[onclick*="Continue"]')
     if (command.action === 'menu' && !form) link = menu
     if (command.action === 'back' && !form) link = back
-    if (command.action === 'show' && ym && size && order) {
-      ym.value = command.month
+    if (command.action === 'show' && ym && size && (order || osaka)) {
+      ym.value = Array.from(ym.options).find(o=>monthOf(o)===command.month)?.value ?? ''
       size.value = '50'
-      order.value = '2'
-      if (ym.value !== command.month || size.value !== '50' || order.value !== '2')
+      if (order) order.value = '2'
+      if (!ym.selectedOptions.length || monthOf(ym.selectedOptions[0]) !== command.month || size.value !== '50' || (order && order.value !== '2'))
         return error('指定した月または表示条件を選択できません。')
-      link = form.querySelector('a[onclick*="Setup"]')
+      link = form.querySelector('a[onclick*="Setup"]') || findLink(form,/^表示(ボタン)?$/)
     }
     if (command.action === 'next') link = next
     if (!link) return error('画面が変わったか、必要なボタンがありません。')
@@ -39,32 +57,37 @@ export function inspectSite(command, doc = document) {
   }
   if (paused) return { kind: 'continue' }
   if (!form) return { kind: menu ? 'menu' : 'back' }
-  if (!ym || !size || !order) return error('予約一覧の検索条件を確認できません。')
-  const table = doc.querySelector('table[summary="予約一覧検索結果"]')
+  if (!ym || !size || (!order && !osaka)) return error('予約一覧の検索条件を確認できません。')
+  const table = doc.querySelector('table[summary="予約一覧検索結果"]') ||
+    (osaka ? doc.querySelector('table[summary="利用実績一覧検索結果"]') : null)
   const compact = body.replace(/\s/g, '')
   const totals = compact.match(/利用件数:(\d+)件取消件数:(\d+)件/)
   const range = table?.rows[0]?.innerText.normalize('NFKC').replace(/\s/g,'').match(/(\d+)件中(\d+)[~〜](\d+)件を表示/)
+  const empty = osaka && !totals && !range && table?.innerText.replace(/\s/g,'') === '該当する予約・利用申込がありません。'
+  if (totals && !table) return error('予約一覧の表が見つかりません。')
   const rows = []
   for (const tr of table?.rows || []) {
     const cells = Array.from(tr.cells, c => c.innerText.trim())
     if (cells.length !== 5 || cells[0].startsWith('利用日')) continue
     const key = tr.getAttribute('onclick')?.match(/'selectedYoyakuUniqKey',\s*'Enter',\s*'([^']+)'/)?.[1]
+    if (/抽選|仮予約|申請中|キャンセル待ち/.test(cells[4]))
+      return error('未確定の予約を含むため照合を中止しました。')
     rows.push({ key, date: cells[0].split('\n')[0], place: cells[1], time: cells[2], genre: cells[3] })
   }
   return {
     source: body.match(/利用者名:\s*([^\r\n\t]+)/)?.[1].trim() || '',
-    kind: 'list', months: Array.from(ym.options, o => o.value), month: ym.value,
-    size: size.value, order: order.value, next: !!next, rows,
-    counts: totals?.slice(1).map(Number), range: range?.slice(1).map(Number)
+    kind: 'list', months: Array.from(ym.options, monthOf), month: monthOf(ym.selectedOptions[0]),
+    size: size.value, order: order?.value ?? null, next: !!next, rows,
+    counts: empty ? [0,0] : totals?.slice(1).map(Number), range: range?.slice(1).map(Number)
   }
 }
 
-export function sourceTab(tabId) {
+export function sourceTab(tabId, site) {
   let documentId
   return async command => {
     const run = async (cmd, id) => {
       const target = id ? { tabId, documentIds: [id] } : { tabId }
-      const [reply] = await chrome.scripting.executeScript({ target, func: inspectSite, args: [cmd] })
+      const [reply] = await chrome.scripting.executeScript({ target, func: inspectSite, args: [cmd, null, site] })
       if (reply?.result?.error) throw Error(reply.result.error)
       return reply
     }
@@ -77,9 +100,9 @@ export function sourceTab(tabId) {
         const tab = await chrome.tabs.get(tabId)
         if (tab.status !== 'complete') continue
         const [probe] = await chrome.scripting.executeScript({
-          target: { tabId }, func: () => location.href.startsWith('https://shisetsu-yoyaku.jp/ajisai/')
+          target: { tabId }, func: root => location.href.startsWith(root), args: [site.root]
         })
-        if (!probe?.result) throw Error('あじさいネットの画面を開いてください。')
+        if (!probe?.result) throw Error('同じ予約サイトの画面を開いてください。')
         if (probe.documentId !== documentId) {
           documentId = probe.documentId
           return (await run(null, documentId)).result
@@ -105,25 +128,25 @@ export async function openList(step) {
 }
 
 const pad = n => String(n).padStart(2, '0')
-export async function parseRow(row, month) {
+export async function parseRow(row, month, siteId = 'ajisai') {
   if (/【取消済み】/.test(row.place)) return null
   const d = row.date.normalize('NFKC').match(/^(\d{4})年(\d{1,2})月(\d{1,2})日/)
   const t = row.time.normalize('NFKC').replace(/\s/g,'').match(/^(\d{1,2}):([0-5]\d)[~〜](\d{1,2}):([0-5]\d)$/)
   const place = row.place.split(/\n+/).map(s => s.trim()).filter(Boolean).join(' / ')
-  if (!d || !t || !place || /取消|キャンセル/.test(place) || !row.key)
+  if (!d || !t || !place || /取消|キャンセル|【(?:抽選|仮予約|申請中)/.test(place) || !row.key)
     throw Error(month + ' の予約キー・施設・日時・状態を判定できません。')
   const date = d[1] + '-' + pad(d[2]) + '-' + pad(d[3])
   const start = pad(t[1]) + ':' + t[2], end = pad(t[3]) + ':' + t[4]
   if (d[1] + pad(d[2]) !== month || !Number.isFinite(Date.parse(date)) ||
       new Date(date).toISOString().slice(0,10) !== date || start >= end || end > '24:00')
     throw Error(month + ' の日時に不整合があります。')
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ajisai-v1:' + row.key))
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(siteId + '-v1:' + row.key))
   const id = 'a1' + Array.from(new Uint8Array(digest), x => x.toString(16).padStart(2,'0')).join('')
   const stamp = clock => new Date(date + 'T' + clock + ':00+09:00').toISOString()
-  return { id, date, start, end, from: stamp(start), to: stamp(end), place, genre: row.genre }
+  return { id, siteId, date, start, end, from: stamp(start), to: stamp(end), place, genre: row.genre }
 }
 
-export async function collect(step, months, progress = () => {}, source = undefined) {
+export async function collect(step, months, progress = () => {}, source = undefined, siteId = 'ajisai') {
   if (!months.length) throw Error('取得する月がありません。')
   const reservations = [], ids = new Set(), report = []
   for (const month of months) {
@@ -132,18 +155,18 @@ export async function collect(step, months, progress = () => {}, source = undefi
       progress(month + ' ・ ' + (++pages) + ' ページ目を取得中')
       const p = await step(offset ? { action: 'next' } : { action: 'show', month })
       if (source !== undefined && p.source !== source)
-        throw Error('取得途中であじさいネットの利用者が変わりました。')
+        throw Error('取得途中で予約サイトの利用者が変わりました。')
       counts ??= p.counts
       const [used, cancelled] = counts || []
       const total = used + cancelled
       const last = Math.min(offset + 50, total)
-      if (p.month !== month || p.size !== '50' || p.order !== '2' || !counts || counts.length !== 2 ||
+      if (p.month !== month || p.size !== '50' || (p.order !== '2' && !(siteId === 'osakashi' && p.order === null)) || !counts || counts.length !== 2 ||
           !counts.every(n=>Number.isSafeInteger(n) && n>=0) || (!total && p.range?.[0]) ||
           String(p.counts) !== String(counts) || (total && String(p.range) !== String([total,offset+1,last])) ||
           p.rows.length !== last - offset || p.next !== (last < total))
         throw Error(month + ' の件数・表示条件・ページ順が不一致です。取得を中止しました。')
       for (const raw of p.rows) {
-        const r = await parseRow(raw, month)
+        const r = await parseRow(raw, month, siteId)
         if (!r) continue
         if (ids.has(r.id)) throw Error('同じ予約キーが再出現しました。再取得してください。')
         ids.add(r.id)

@@ -2,7 +2,7 @@
 <html lang="ja">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>予約同期 ｜ あじさいネット</title>
+<title>公共施設予約カレンダー同期</title>
 <link rel="stylesheet" href="style.css">
 <main>
 <header>
@@ -10,10 +10,15 @@
 <rect width="36" height="36" rx="10" fill="#3946a4"/>
 <g fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
 <rect x="8" y="10" width="20" height="18" rx="3"/><path d="M8 15h20M13 7v5m10-5v5M14 21l3 3 6-6"/></g></svg>
-<div><small>あじさいネット</small><h1>予約同期</h1></div>
+<div><small>公共施設予約</small><h1>カレンダー同期</h1></div>
 <button id="connect" class="outline">Google に接続</button>
 </header>
 <section id="settings">
+<details id="regions"><summary>地域・施設から対応状況を探す</summary>
+<input type="search" id="region" aria-label="地域・施設を検索" placeholder="例　神戸市、オーパス、芦屋市 体育館">
+<small>「候補」「部分一致」は未対応です。予約サイトを開いたら、そのタブで拡張アイコンを押してください。</small>
+<div id="results"></div></details>
+<small>神戸市 あじさいネット ／ 大阪市 OPAS は照合のみ</small>
 <label>同期先カレンダー<select id="calendar" disabled><option value="">接続して選択</option></select></label>
 <details id="account" hidden><summary>カレンダー ID</summary><small id="identifier"></small></details>
 <div id="period" role="group" aria-label="取得期間">
@@ -23,8 +28,9 @@
 <output id="range" aria-live="polite"></output>
 <small id="monthHint"></small>
 </div>
+<label class="line" id="dedication"><input type="checkbox" id="dedicated">この利用者・施設予約専用のカレンダーです</label>
 <button id="scan" disabled>同期する</button>
-<small>予約にない予定は削除候補になります。残したい予定の先頭に # を付けてください。確認するまで変更されません。</small>
+<small>専用にチェックすると、予約にない手入力・CSV 予定も削除候補になります。残したい予定の先頭に # を付けてください。確認するまで変更されません。</small>
 </section>
 <p id="message" role="status"></p>
 <section id="preview" hidden>
@@ -46,6 +52,7 @@
 </details>
 </section>
 <div id="tools">
+<input type="search" id="keyword" placeholder="例　バドミントン、体育館" aria-label="予約を種目・施設・日付で絞り込む">
 <div class="line"><label for="filter">表示</label><select id="filter"></select></div>
 <div class="line"><label for="bulk">一括</label>
 <select id="bulk">

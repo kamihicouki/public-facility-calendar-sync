@@ -9,7 +9,7 @@ const limit = 900000
 function setup(age) {
   const calls = []
   const session = {
-    ...mirror([], [event], [month]), id:'cal', source:'団体', tabId:7, collectedAt:1000000,
+    ...mirror([], [event], [month]), id:'cal', site:{id:'ajisai'}, source:'団体', tabId:7, collectedAt:1000000,
     confirmed:[{event,choice:'delete'}], report:[{month,pages:2,active:0,cancelled:78}]
   }
   const api = {events:async()=>{ calls.push('google'); return [event] }}
@@ -53,9 +53,9 @@ test('期限切れで予約件数が変わった場合は中断',async()=>{
   session.report[0].cancelled = 77
   await assert.rejects(run(),/予約情報/)
 })
-test('削除なしでは経過時間にかかわらずGoogleだけ再照合',async()=>{
+test('削除なしでは一覧を再取得せず利用者とGoogleを再確認',async()=>{
   const {run,calls,session} = setup(limit+1)
   session.confirmed = [{choice:'create'}]
   await run()
-  assert.deepEqual(calls,['google'])
+  assert.deepEqual(calls,['read','google'])
 })

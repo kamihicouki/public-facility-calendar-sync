@@ -43,7 +43,7 @@ function list(data) {
 }
 createServer(async (req,res)=>{
   const path = req.url.split('?')[0]
-  if (/^\/(extension\/(preflight.mjs|months.mjs|auth.mjs|sync.mjs|style.css|calendar.mjs|site.mjs)|test\/demo.mjs)$/.test(path)) {
+  if (/^\/(extension\/(preflight.mjs|months.mjs|auth.mjs|sync.mjs|style.css|calendar.mjs|site.mjs|regions.mjs)|test\/demo.mjs)$/.test(path)) {
     res.setHeader('Content-Type', path.endsWith('css')?'text/css':'text/javascript')
     return res.end(await readFile(new URL('..'+path,import.meta.url)))
   }
