@@ -32,7 +32,7 @@ Object.assign(window.chrome, {
       current = frame.contentDocument
       version++
     }
-    return [{documentId:String(version),result:args?func(args[0],current):true}]
+    return [{documentId:String(version),result:args?.length===3?func(args[0],current,args[2]):true}]
   }}
 })
 window.fetch = async (path,options)=>{

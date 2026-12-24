@@ -91,3 +91,11 @@ label.event{display:flex;align-items:flex-start;gap:10px;cursor:pointer;margin-t
 #confirmTitle{font-size:17px}
 #cleanup details[open] > div:last-child{max-height:42dvh;overflow:auto}
 #count.dangerText{font-weight:700}
+#regions{margin-bottom:12px}
+#regions summary{color:#3946a4;font-weight:650}
+#results{max-height:240px;overflow:auto}
+#results div{padding:8px 0;border-bottom:1px solid #dde4ef}
+#results a{color:#283a93}
+#dedication{margin:10px 0;cursor:pointer}
+#dedicated{width:16px;height:16px;flex:none;margin:0}
+#keyword,#region{margin:8px 0}

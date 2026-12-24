@@ -12,5 +12,9 @@ jobs:
           persist-credentials: false
       - name: 構文とテストを確認
         run: |
-          for file in extension/*.mjs extension/*.js test/*.mjs configure.mjs; do node --check "$file"; done
+          for file in extension/*.mjs extension/*.js test/*.mjs store/*.mjs configure.mjs; do node --check "$file"; done
+          node store/regions.mjs
+          git diff --exit-code docs/regions
           node --test test/*.test.mjs
+          STORE_CLIENT_ID=123-test.apps.googleusercontent.com node store/package.mjs
+          unzip -t dist/*.zip
