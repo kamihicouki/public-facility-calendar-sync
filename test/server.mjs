@@ -43,7 +43,7 @@ function list(data) {
 }
 createServer(async (req,res)=>{
   const path = req.url.split('?')[0]
-  if (/^\/(extension\/(preflight.mjs|months.mjs|auth.mjs|sync.mjs|style.css|calendar.mjs|site.mjs|regions.mjs)|test\/demo.mjs)$/.test(path)) {
+  if (/^\/(extension\/(preflight.mjs|months.mjs|auth.mjs|sync.mjs|style.css|calendar.mjs|format.mjs|site.mjs|regions.mjs)|test\/demo.mjs)$/.test(path)) {
     res.setHeader('Content-Type', path.endsWith('css')?'text/css':'text/javascript')
     return res.end(await readFile(new URL('..'+path,import.meta.url)))
   }
@@ -55,6 +55,8 @@ createServer(async (req,res)=>{
   let raw = ''
   for await(const chunk of req) raw += chunk
   const data = new URLSearchParams(raw)
+  if (path==='/yoyaku/RiyoshaYoyakuList.cgi' && data.get('action')==='Enter' && data.get('selectedYoyakuUniqKey'))
+    return res.end('<p>申込日：2026年10月01日（木）</p>')
   const screens = {
     '/pause':'<form name="menu.PauseRiyoshaInfo.Form" method="post" action="/menu/PauseRiyoshaInfo.cgi">現在、一時停止中です。'+link('Continue','処理選択に進む')+'</form>',
     '/menu/PauseRiyoshaInfo.cgi':'<form method="post" action="/menu/Menu.cgi">処理選択 '+menu+'</form>',

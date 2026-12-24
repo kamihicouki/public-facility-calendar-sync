@@ -1,0 +1,30 @@
+name: Field Finder format
+on:
+  schedule:
+    - cron: '17 22 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check main and generate format changes
+        env:
+          FIELD_FINDER_TOKEN: ${{ secrets.FIELD_FINDER_TOKEN }}
+        run: node scripts/field-finder.mjs --write
+      - name: Prepare review patch
+        run: git diff -- extension/format.mjs > field-finder.patch
+      - uses: actions/upload-artifact@v4
+        with:
+          name: field-finder-format
+          path: field-finder.patch
+          retention-days: 7
+      - name: Require review on drift
+        run: |
+          node --test test/*.test.mjs
+          git diff --exit-code -- extension/format.mjs
