@@ -96,3 +96,14 @@ test('検証中の大阪・利用者不明・候補サイトでは反映前に�
   for(const site of [osaka,kobe,{id:'sportsnet'}])
     await assert.rejects(verifyBeforeWrite({site,source:site===kobe?'':'A'}),/照合だけ/)
 })
+
+test('件数だけで表がない場合や、抽選・仮予約を含む一覧では停止',()=>{
+  const form={querySelector:s=>s.includes('NextPage')?null:{}}
+  const doc={body:{innerText:'利用件数：0件 取消件数：0件'},querySelector:s=>s.includes('RiyoshaYoyakuList')?form:null}
+  assert.match(inspectSite(null,doc,kobe).error,/表/)
+  for(const state of ['抽選中','仮予約','キャンセル待ち']){
+    const table={rows:[{innerText:'',getAttribute:()=>'',cells:['','','','',state].map(innerText=>({innerText}))}]}
+    doc.querySelector=s=>s.includes('RiyoshaYoyakuList')?form:s.includes('予約一覧検索結果')?table:null
+    assert.match(inspectSite(null,doc,kobe).error,/未確定/)
+  }
+})

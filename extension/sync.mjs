@@ -190,7 +190,7 @@ function render(row, index) {
   }
   if (['new','csv','review'].includes(row.kind)) select.add(new Option('別の予定として作成','create'))
   if (select.length > 1) box.append(select)
-  if (row.kind === 'new') select.value = 'create'
+  if (!session.readOnly && row.kind === 'new') select.value = 'create'
   select.onchange = () => {
     session.manual.add(index)
     recount()
@@ -249,6 +249,7 @@ function recount() {
     $('apply').textContent = writes.length + '件の反映内容を確認'
     $('apply').disabled = !writes.length
     if (session.readOnly) {
+      $('hint').textContent = 'この一覧では一括操作は利用できません。'
       $('count').textContent = '検証中のため照合のみ'
       $('apply').textContent = '反映できません'
       $('choose').disabled = true

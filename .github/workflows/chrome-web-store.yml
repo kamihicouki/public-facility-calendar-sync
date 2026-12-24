@@ -23,7 +23,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" |
+          gh api "repos/$GITHUB_REPOSITORY/pulls?state=closed&base=production&head=$GITHUB_REPOSITORY_OWNER:main&sort=updated&direction=desc&per_page=100" |
             jq -e --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" 'any(.[]; .merged_at and .merge_commit_sha == $sha and .base.ref == "production" and .head.ref == "main" and .head.repo.full_name == $repo)'
           test "$(gh api "repos/$GITHUB_REPOSITORY/branches/production" --jq .commit.sha)" = "$GITHUB_SHA"
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6

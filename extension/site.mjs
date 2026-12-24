@@ -70,6 +70,8 @@ export function inspectSite(command, doc, site) {
     const cells = Array.from(tr.cells, c => c.innerText.trim())
     if (cells.length !== 5 || cells[0].startsWith('利用日')) continue
     const key = tr.getAttribute('onclick')?.match(/'selectedYoyakuUniqKey',\s*'Enter',\s*'([^']+)'/)?.[1]
+    if (/抽選|仮予約|申請中|キャンセル待ち/.test(cells[4]))
+      return error('未確定の予約を含むため照合を中止しました。')
     rows.push({ key, date: cells[0].split('\n')[0], place: cells[1], time: cells[2], genre: cells[3] })
   }
   return {
