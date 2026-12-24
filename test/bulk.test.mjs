@@ -27,3 +27,12 @@ test('更新は関連付け済みで変更のある行だけ',()=>{
   const rows=plan([r,{...r,id:'a2'}],[{...e,id:r.id,summary:'旧タイトル',extendedProperties:{private:{ajisaiId:r.id}}}])
   assert.deepEqual(bulkChoices(rows,['',''],[true,true],'update',uniqueLinks(rows)),[r.id,''])
 })
+
+test('短い件名では部屋・種目も照合し、新旧が重なれば保留',()=>{
+  const current={...e,id:'ff',summary:'青空体育館 3面',
+    description:'コート予約\n場所: 青空体育館 競技場（練習利用）\n時間: 09:00 ～ 11:00\n追加情報: バドミントン（３面）'}
+  assert.deepEqual(uniqueLinks(plan([r],[current])),['ff'])
+  assert.deepEqual(uniqueLinks(plan([r],[current,e])),[''])
+  for(const description of ['',current.description.replace('競技場','別室'),current.description.replace('バドミントン','卓球')])
+    assert.deepEqual(uniqueLinks(plan([r],[{...current,description}])),[''])
+})

@@ -76,8 +76,10 @@ test('同一予約の再実行と変更検知、時刻・場所・ジャンル�
   assert.equal(row.kind,'new')
   const event=await api.write('cal',row,'create')
   assert.match(event.id,/^[0-9a-v]{5,1024}$/)
-  assert.equal(event.location,'青空体育館 / 体育室Ａ')
-  assert.ok(event.summary.includes(raw.genre))
+  assert.equal(event.location,'青空体育館')
+  assert.equal(event.summary,'青空体育館 1面')
+  assert.equal(event.colorId,'2')
+  assert.equal(event.description,'コート予約\n場所: 青空体育館 体育室Ａ\n時間: 09:00～ 11:00\n予約ID: abc\n追加情報: バドミントン （１面）')
   assert.equal(plan([r],[event])[0].kind,'same')
   assert.equal(plan([r],[{...event,summary:'変更'}])[0].kind,'update')
   assert.equal(plan([r],[event,{...event,id:'copy'}])[0].kind,'conflict')
@@ -101,5 +103,42 @@ test('Google API競合を自動再送しない',async()=>{
     const api=google('test',async()=>{count++;return new Response(null,{status})})
     await assert.rejects(api.write('cal',{reservation},'create'),new RegExp(String(status)))
     assert.equal(count,1)
+  }
+})
+
+test('Field Finderの固定面数・面数なし・施設色',async()=>{
+  const api=google('test',async(url,opts)=>Response.json(JSON.parse(opts.body)))
+  for (const [place,genre,summary,colorId] of [
+    ['兵庫区文化センター','バドミントン（１面）','兵庫区文化センター 3面','11'],
+    ['葺合公民館','バドミントン','葺合公民館 2面','7'],
+    ['南須磨公民館','','南須磨公民館','7'],
+    ['磯上体育館','バドミントン ３ 面','磯上体育館 3面','2']
+  ]) {
+    const r={...reservation,place,genre}
+    const event=await api.write('cal',{reservation:r},'create')
+    assert.equal(event.summary,summary)
+    assert.equal(event.colorId,colorId)
+    assert.equal(event.description.includes('追加情報:'),!!genre)
+  }
+})
+
+test('旧形式の同期予定を同じIDで更新し、再照合では変更なし。手書きメモは保つ',async()=>{
+  const r=reservation
+  const api=google('test',async(url,opts)=>{
+    assert.equal(opts.method,'PATCH')
+    assert.ok(url.endsWith('/'+r.id))
+    return Response.json(JSON.parse(opts.body))
+  })
+  const old={...csv,id:r.id,summary:r.genre+'｜'+r.place,location:r.place,extendedProperties:{private:{ajisaiId:r.id}}}
+  for(const description of ['', '持ち物メモ']){
+    const e={...old,description}
+    const [row]=plan([r],[e])
+    assert.equal(row.kind,'update')
+    const patch=await api.write('cal',row,r.id)
+    assert.equal(patch.summary,'青空体育館 1面')
+    const updated={...e,...patch}
+    assert.equal(plan([r],[updated])[0].kind,'same')
+    if(description) assert.ok(updated.description.endsWith('\n\n'+description))
+    else assert.equal(plan([{...r,place:'青空体育館 / 体育室Ｂ'}],[updated])[0].kind,'update')
   }
 })

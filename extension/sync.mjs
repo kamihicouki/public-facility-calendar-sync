@@ -2,7 +2,7 @@ import { verifyBeforeWrite } from './preflight.mjs'
 import { monthPicker, monthLabel } from './months.mjs'
 import { authorize, validClientId } from './auth.mjs'
 import { siteFor, sourceTab, openList, collect } from './site.mjs'
-import { accountTag, google, mirror, actionsFor, editable, bulkChoices } from './calendar.mjs'
+import { fields, accountTag, google, mirror, actionsFor, editable, bulkChoices } from './calendar.mjs'
 
 import { findRegions, matches } from './regions.mjs'
 
@@ -166,6 +166,14 @@ function render(row, index) {
   heading.append(element('strong',r.date.replaceAll('-','/') + '　' + r.start + '–' + r.end),
     element('span',labels[category],'badge ' + category))
   box.append(heading, element('div',r.place,'place'),element('div',r.genre,'meta'))
+  if (!session.readOnly && ['new','csv','review','update'].includes(row.kind)) {
+    const next = fields(r,row.kind==='update' ? row.candidates[0] : undefined)
+    const preview = element('details','')
+    preview.append(element('summary','作成・更新時の件名　' + next.summary))
+    for (const line of next.description?.split('\n') || ['既存の説明欄を維持します。'])
+      preview.append(element('div',line))
+    box.append(preview)
+  }
   const select = document.createElement('select')
   select.setAttribute('aria-label', '予約 ' + (index+1) + ' の操作')
   select.add(new Option('変更しない',''))
@@ -340,6 +348,8 @@ $('apply').onclick = () => {
   const removals = writes.filter(w=>w.event)
   const n = removals.length
   const warnings = []
+  if (writes.some(w=>w.choice==='create' || (w.row?.kind==='update' && w.choice===w.row.reservation.id)))
+    warnings.push('説明欄に予約ID、利用者名、申込日、料金・申込状態・支払方法を記載します。共有相手にも表示されます。')
   if (session.views.some(v=>v.box.hidden && v.select.value))
     warnings.push('絞り込みで非表示の予約も反映します。')
   if (n) {

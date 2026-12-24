@@ -1,3 +1,5 @@
+import { heading, lines } from './format.mjs'
+
 export function google(token, request = fetch) {
   async function call(path, method = 'GET', body, etag) {
     const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }
@@ -49,7 +51,7 @@ export function google(token, request = fetch) {
       const e = row.candidates.find(item => item.id === choice)
       if (!e || !e.etag || !editable(e) || (marker(e) && marker(e) !== r.id))
         throw Error('対象外の予定です。')
-      const patch = row.kind === 'update' ? fields(r) : { extendedProperties }
+      const patch = row.kind === 'update' ? fields(r,e) : { extendedProperties }
       return call(path + '/' + encodeURIComponent(e.id), 'PATCH', patch, e.etag)
     }
   }
@@ -62,10 +64,67 @@ export const editable = e => !protectedTitle(e) && !e.locked && !e.recurrence &&
 const norm = s => (s || '').normalize('NFKC').replace(/[\s/・]/g,'')
 const sameTime = (r,e) => Date.parse(e.start?.dateTime) === Date.parse(r.from) &&
   Date.parse(e.end?.dateTime) === Date.parse(r.to)
-const fields = r => ({
-  summary: [r.genre, r.place].filter(Boolean).join('｜'), location:r.place,
-  start:{ dateTime:r.from, timeZone:'Asia/Tokyo' }, end:{ dateTime:r.to, timeZone:'Asia/Tokyo' }
-})
+const compact = value => (value || '').replace(/\s+/g,' ').trim()
+
+// Field Finder の予約カレンダーと同じ施設別の色。
+function facilityColor(location) {
+  if (location.includes('文化センター')) return '11'
+  if (location.includes('公民館')) return '7'
+  if (location.includes('体育館')) return '2'
+  let hash = 0
+  for (let i = 0; i < location.length; i++)
+    hash = location.charCodeAt(i) + ((hash << 5) - hash)
+  return String(Math.abs(hash % 11) + 1)
+}
+
+export function reservationTitle(r) {
+  const facility = r.place.split(' / ')[0]
+  const count = facility.includes('文化センター') ? '3' : facility.includes('葺合公民館') ? '2' :
+    r.genre?.match(/([０-９0-9]+)\s*面/)?.[1].normalize('NFKC')
+  return count ? facility + ' ' + count + '面' : facility
+}
+
+const room = r => compact(r.place.replaceAll(' / ',' '))
+function descriptionFor(r) {
+  const [amount,...details] = (r.fee || '').split(/\n+/).map(compact).filter(Boolean)
+  const values = {
+    place:room(r), time:r.timeLabel, reservationId:r.reservationId,
+    name:r.riyoshaName?.replace(/[\r\n]+/g,' ').trim(), date:r.applicationDate,
+    fee:details.length ? amount+'（'+details.join('／')+'）' : amount, genre:compact(r.genre)
+  }
+  return [heading,...lines.filter(([key])=>values[key]).map(([key,label])=>label+values[key])].join('\n')
+}
+
+function descriptionValue(description,key) {
+  const prefix = lines.find(([name])=>name===key)[1]
+  return description?.split(/\r?\n/).find(line=>line.startsWith(prefix))?.slice(prefix.length)
+}
+
+// 自動生成した先頭部分だけを差し替え、追記されたメモは残す。
+function withNotes(r,previous = '') {
+  const generated = descriptionFor(r)
+  const rows = previous.split(/\r?\n/)
+  if (rows[0] === heading || rows[0] === 'コート予約') {
+    rows.shift()
+    const prefixes = [...lines.map(([,label])=>label),'場所: ','時間: ','追加情報: ']
+    while (rows.length && prefixes.some(prefix=>rows[0].startsWith(prefix))) rows.shift()
+  }
+  const notes = rows.join('\n').trimStart()
+  return notes ? generated+'\n\n'+notes : generated
+}
+
+export function fields(r,e) {
+  const location = r.place.split(' / ')[0]
+  const data = {
+    summary: reservationTitle(r), location,
+    start:{ dateTime:r.from, timeZone:'Asia/Tokyo' }, end:{ dateTime:r.to, timeZone:'Asia/Tokyo' }
+  }
+  // 関連付けた外部予定の説明・色、手書きのメモは保持する。
+  if (e && e.id !== r.id) return data
+  data.colorId = facilityColor(location)
+  data.description = withNotes(r,e?.description)
+  return data
+}
 
 function resembles(r,e) {
   if (sameTime(r,e) || (Date.parse(e.start?.dateTime) < Date.parse(r.to) &&
@@ -85,8 +144,10 @@ export function plan(reservations, events) {
       const e = linked[0]
       if (linked.length !== 1 || marker(e) !== r.id) return row('conflict', linked)
       // CSVとの関連付け後も元のタイトル・場所を保つ。
+      const {summary,location,colorId,description} = fields(r,e)
       const changed = !sameTime(r,e) || (e.id === r.id &&
-        (e.summary !== fields(r).summary || e.location !== r.place))
+        (e.summary !== summary || e.location !== location || e.colorId !== colorId ||
+          (description !== undefined && e.description !== description)))
       return row(!changed ? 'same' : editable(e) ? 'update' : 'conflict', linked)
     }
     const candidates = live.filter(e => !marker(e) && !protectedTitle(e) && !e.recurrence && resembles(r,e))
@@ -116,8 +177,19 @@ export function uniqueLinks(rows) {
   const hits = new Map()
   const matches = rows.map(({kind,reservation:r,candidates}) => {
     if (kind !== 'review' || !r.genre) return []
-    const title = norm(fields(r).summary)
-    const found = candidates.filter(e => sameTime(r,e) && norm(e.summary) === title)
+    const legacy = norm(r.genre + '｜' + r.place)
+    const title = norm(reservationTitle(r))
+    const found = candidates.filter(e => {
+      if (!sameTime(r,e)) return false
+      const reservationId = descriptionValue(e.description,'reservationId')
+      if (reservationId && reservationId !== r.reservationId) return false
+      if (norm(e.summary) === legacy) return true
+      // 新形式の短いタイトルだけでは別室・別種目を区別できない。
+      if (norm(e.summary) !== title) return false
+      const place = descriptionValue(e.description,'place')
+      const genre = descriptionValue(e.description,'genre')
+      return norm(place) === norm(room(r)) && norm(genre) === norm(r.genre)
+    })
     for (const e of found) hits.set(e.id, (hits.get(e.id) || 0) + 1)
     return found
   })
@@ -162,7 +234,7 @@ function canRemove(e, months) {
     !e.recurrence && e.recurringEventId !== e.id && !protectedTitle(e) && inMonths(e, months))
 }
 
-// 別の利用者の予定を照合対象から外す。利用者の表示名そのものは送らない。
+// 別の利用者の予定を照合対象から外す。照合用ハッシュは従来と同じ計算を維持する。
 export async function accountTag(siteId, calendarId, source) {
   if (!source) return ''
   const bytes = new TextEncoder().encode(JSON.stringify([siteId,calendarId,source]))
