@@ -44,7 +44,7 @@ export function google(token, request = fetch) {
     async write(id, row, choice) {
       const path = endpoint(id)
       const r = row.reservation
-      const extendedProperties = { private: { ajisaiId:r.id, ajisaiSource:"v1" } }
+      const extendedProperties = { private: { ajisaiId:r.id, ajisaiSource:"v1", facilitySite:r.siteId || "ajisai", facilityAccount:r.account } }
       if (choice === 'create') return call(path, 'POST', { id:r.id, ...fields(r), extendedProperties })
       const e = row.candidates.find(item => item.id === choice)
       if (!e || !e.etag || !editable(e) || (marker(e) && marker(e) !== r.id))
@@ -91,7 +91,7 @@ export function plan(reservations, events) {
     }
     const candidates = live.filter(e => !marker(e) && !protectedTitle(e) && !e.recurrence && resembles(r,e))
     if (candidates.length) return row('review', candidates)
-    if (r.date >= '2027-01-01' && r.date < '2027-04-01') return row('csv')
+    if ((!r.siteId || r.siteId === 'ajisai') && r.date >= '2027-01-01' && r.date < '2027-04-01') return row('csv')
     return row('new')
   })
 }
@@ -162,7 +162,26 @@ function canRemove(e, months) {
     !e.recurrence && e.recurringEventId !== e.id && !protectedTitle(e) && inMonths(e, months))
 }
 
-export function mirror(reservations, events, months) {
+// 別の利用者の予定を照合対象から外す。利用者の表示名そのものは送らない。
+export async function accountTag(siteId, calendarId, source) {
+  if (!source) return ''
+  const bytes = new TextEncoder().encode(JSON.stringify([siteId,calendarId,source]))
+  const hash = await crypto.subtle.digest('SHA-256',bytes)
+  return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('')
+}
+
+export function mirror(reservations, events, months, siteId = 'ajisai', dedicated = true, account = '') {
+  // 旧版の識別子のみを持つ予定は神戸市。別サイトの同期予定は変更しない。
+  events = events.filter(e => {
+    const owner = e.extendedProperties?.private?.facilitySite || (marker(e) && 'ajisai')
+    const tag = e.extendedProperties?.private?.facilityAccount
+    if (owner && owner !== siteId || tag && tag !== account) {
+      if (reservations.some(r=>r.id===marker(e) || r.id===e.id))
+        throw Error('別の利用者・施設と予約識別子が重なっています。専用のカレンダーを選んでください。')
+      return false
+    }
+    return true
+  })
   const rows = plan(reservations, events)
   const links = uniqueLinks(rows)
   const keep = new Set(links.filter(Boolean))
@@ -174,7 +193,7 @@ export function mirror(reservations, events, months) {
   for (const event of events) {
     if (event.status === 'cancelled' || event.recurrence || !inMonths(event,months)) continue
     if (protectedTitle(event)) { protectedCount++; continue }
-    if (keep.has(event.id)) continue
+    if (keep.has(event.id) || (!dedicated && !event.extendedProperties?.private?.facilityAccount)) continue
     if (!canRemove(event,months)) throw Error('削除候補の識別情報が不足しています。再取得してください。')
     // 別の候補を関連付けた後も、判断を保留した予定を次回の一括削除に回さない。
     const candidates = []

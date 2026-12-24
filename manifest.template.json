@@ -1,11 +1,17 @@
 {
   "manifest_version": 3,
   "minimum_chrome_version": "116",
-  "name": "あじさいネット 予約同期",
-  "description": "照会した予約を確認してから、選んだ Google カレンダーへ反映します。",
-  "version": "0.4.1",
+  "name": "公共施設予約カレンダー同期｜神戸市あじさいネット",
+  "description": "体育館やテニスコートなどの公共施設予約を Google カレンダーに同期。種目・施設名で絞り込み、サイドパネルで予定の追加・変更・削除を確認してから反映できます。",
+  "version": "0.6.0",
   "action": {
-    "default_title": "予約同期"
+    "default_title": "公共施設予約カレンダー同期",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png",
+      "48": "icons/48.png",
+      "128": "icons/128.png"
+    }
   },
   "background": {
     "service_worker": "worker.js"
@@ -27,5 +33,11 @@
   },
   "side_panel": {
     "default_path": "sync.html"
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
   }
 }

@@ -1,10 +1,29 @@
 import { verifyBeforeWrite } from './preflight.mjs'
 import { monthPicker, monthLabel } from './months.mjs'
 import { authorize, validClientId } from './auth.mjs'
-import { sourceTab, openList, collect } from './site.mjs'
-import { google, mirror, actionsFor, editable, bulkChoices } from './calendar.mjs'
+import { siteFor, sourceTab, openList, collect } from './site.mjs'
+import { accountTag, google, mirror, actionsFor, editable, bulkChoices } from './calendar.mjs'
+
+import { findRegions, matches } from './regions.mjs'
 
 const $ = id => document.getElementById(id)
+function searchRegions() {
+  const results = findRegions($('region').value)
+  $('results').replaceChildren(...results.map(r=>{
+    const item = document.createElement('div')
+    const title = document.createElement('a')
+    title.href = r.url
+    title.target = '_blank'
+    title.rel = 'noopener noreferrer'
+    title.textContent = r.name
+    item.append(title,element('small',r.pref+' ・ '+r.state+(r.areas.length?' ／ '+r.areas.join('、'):'')))
+    return item
+  }))
+  if (!results.length) $('results').textContent = '該当する地域・施設は未対応です。'
+}
+$('region').oninput = searchRegions
+$('regions').ontoggle = searchRegions
+$('keyword').oninput = recount
 const period = monthPicker($('period'), reset)
 const oauth = chrome.runtime.getManifest().oauth2
 let api, session
@@ -20,7 +39,7 @@ function reset() {
   $('preview').hidden = true
   for (const id of ['rows','orphanList','heldList','deleteList']) $(id).replaceChildren()
 }
-$('calendar').oninput = reset
+$('calendar').oninput = () => { $('dedicated').checked = false; reset() }
 function action(id, fn) {
   $(id).onclick = async () => {
     const controls = [...document.querySelectorAll('button,input,select')]
@@ -46,6 +65,7 @@ action('connect', async () => {
   reset()
   api = null
   $('account').hidden = true
+  $('dedicated').checked = false
   $('calendar').length = 1
   $('calendar').options[0].text = '選択してください'
   status('Google カレンダーを取得中…')
@@ -180,6 +200,7 @@ function render(row, index) {
 }
 function choices() { return session.views.map(v => v.select.value) }
 function selected() {
+  if (session.readOnly) return []
   return actionsFor(session,choices(),session.checks.filter(x=>x.check.checked).map(x=>x.event.id))
 }
 function breakdown(writes) {
@@ -200,7 +221,8 @@ function recount() {
   let shown = 0
   session.views.forEach(({box, select, items},i) => {
     const category = session.categories[i]
-    box.hidden = !(filter === 'all' || filter === category || (filter === 'selected' && select.value))
+    const r = session.rows[i].reservation
+    box.hidden = !matches($('keyword').value,r.place,r.genre,r.date) || !(filter === 'all' || filter === category || (filter === 'selected' && select.value))
     if (!box.hidden) shown++
     box.classList.toggle('chosen',!!select.value)
     items.forEach((item,j)=>item.classList.toggle('active',session.rows[i].candidates[j].id===select.value))
@@ -226,6 +248,12 @@ function recount() {
     $('count').textContent = breakdown(writes)
     $('apply').textContent = writes.length + '件の反映内容を確認'
     $('apply').disabled = !writes.length
+    if (session.readOnly) {
+      $('count').textContent = '検証中のため照合のみ'
+      $('apply').textContent = '反映できません'
+      $('choose').disabled = true
+      session.views.forEach(v=>v.select.disabled = true)
+    }
   } catch (e) {
     $('count').textContent = e.message
     $('count').className = 'error'
@@ -251,12 +279,14 @@ $('calendar').onchange = () => {
   $('identifier').textContent = $('calendar').value
   $('account').hidden = !$('calendar').value
 }
-function preview(id,tabId,source,report,result,collectedAt) {
+function preview(id,tabId,source,report,result,collectedAt,site) {
   const {rows,links} = result
   const categories = rows.map((r,i)=>links[i]?'match':r.kind)
-  session = {id,tabId,source,report,collectedAt,...result,categories,manual:new Set()}
-  $('source').textContent = '同期元　'+(source || 'あじさいネット（利用者名を取得できません）')
+  $('keyword').value = ''
+  session = {readOnly:site.id !== 'ajisai' || !source,id,tabId,source,report,collectedAt,site,...result,categories,manual:new Set()}
+  $('source').textContent = '同期元　'+site.name + (source ? ' ／ '+source : '（利用者名の表示なし）')
   showRemovals()
+  if (session.readOnly) $('cleanup').hidden = true
   $('tools').hidden = !rows.length
   session.views = rows.map(render)
   $('target').textContent = $('calendar').selectedOptions[0].text
@@ -281,23 +311,31 @@ action('scan', async () => {
   const { first, last } = period()
   if (!id || !first || !last || first > last) throw Error('同期先と正しい月範囲を指定してください。')
   const [tab] = await chrome.tabs.query({active:true,currentWindow:true})
-  if (!tab?.url?.startsWith('https://shisetsu-yoyaku.jp/ajisai/'))
-    throw Error('あじさいネットを表示し、そのタブで拡張アイコンを押してください。')
-  const step = sourceTab(tab.id)
+  const site = siteFor(tab?.url)
+  if (!site)
+    throw Error('神戸市あじさいネットか大阪市OPASを表示し、そのタブで拡張アイコンを押してください。')
+  const step = sourceTab(tab.id,site)
   status('予約一覧を開いています…')
   const list = await openList(step)
   const months = list.months.filter(m => m >= first && m <= last)
   const span = (+last.slice(0,4)-Number(first.slice(0,4)))*12 + Number(last.slice(4))-Number(first.slice(4))+1
   if (months.length !== span) throw Error('指定範囲を取得できません。選択可能な年月は ' + list.months.map(m=>monthLabel(Number(m.slice(0,4))*12+Number(m.slice(4))-1)).join('、') + ' です。')
-  const { reservations, report } = await collect(step, months, status, list.source)
+  const { reservations, report } = await collect(step, months, status, list.source, site.id)
   const collectedAt = Date.now()
   status('既存予定と照合中…')
-  const result = mirror(reservations,await api.events(id,months),months)
-  preview(id,tab.id,list.source,report,result,collectedAt)
+  const dedicated = $('dedicated').checked
+  const account = await accountTag(site.id,id,list.source)
+  for (const r of reservations) r.account = account
+  const result = mirror(reservations,await api.events(id,months),months,site.id,dedicated,account)
+  result.account = account
+  result.dedicated = dedicated
+  preview(id,tab.id,list.source,report,result,collectedAt,site)
+  if (session.readOnly) return status('この入口または利用者名のない一覧は照合のみです。予定の変更や削除は行いません。')
   status((list.paused ? '一時停止のお知らせから照会しました。' : '') + '取得完了。まだ書き込んでいません。')
 })
 $('apply').onclick = () => {
   const writes = selected()
+  if (!writes.length) return
   const removals = writes.filter(w=>w.event)
   const n = removals.length
   const warnings = []
