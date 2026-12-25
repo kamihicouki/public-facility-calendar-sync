@@ -39,11 +39,14 @@ test('詳細照会は表示中の予約に限定し、曜日・ゼロ埋め・�
   let html='<td>申込日：</td><td>2026年 01月 02日（金）</td>'
   const doc={body:{innerText:'利用者名：団体Ａ'},URL:sites[0].root+'menu/Menu.cgi',characterSet:'UTF-8',
     querySelector:q=>q.includes('RiyoshaYoyakuList')?{
-      action:sites[0].root+'yoyaku/RiyoshaYoyakuList.cgi',
+      action:{name:'action',value:''},
+      getAttribute:name=>name==='action'?'/ajisai/yoyaku/RiyoshaYoyakuList.cgi':null,
       querySelector:()=>({value:page.month}),
       querySelectorAll:()=>[{innerText:'利用',getAttribute:()=>`oneClickSubmit('selectedYoyakuUniqKey','Enter','${row.key}')`}]
     }:null,
     defaultView:{FormData:class extends FormData { constructor(){super()} },fetch:async(url,opts)=>{
+      assert.equal(url,sites[0].root+'yoyaku/RiyoshaYoyakuList.cgi')
+      assert.equal(opts.body.has('txtFunctionCode'),false)
       assert.equal(opts.body.get('action'),'Enter')
       assert.equal(opts.body.get('selectedYoyakuUniqKey'),row.key)
       assert.equal(opts.redirect,'error')

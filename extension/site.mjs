@@ -41,7 +41,7 @@ export function inspectSite(command, doc, site) {
   if (command?.action === 'detail') {
     // 一覧の同一ドキュメント・同じ利用者・表示中の有効な予約だけを照会する。
     if (!form || !ym) return error('予約一覧に戻って再取得してください。')
-    const endpoint = new URL(form.action, doc.URL)
+    const endpoint = new URL(form.getAttribute('action') || '', doc.URL)
     if (osaka || !source || source !== command.source || ym?.value !== command.month ||
         endpoint.origin !== new URL(doc.URL).origin ||
         !/^\/(?:ajisai\/)?yoyaku\/(?:RiyoshaYoyakuList|YoyakuQuery)\.cgi$/.test(endpoint.pathname) ||
@@ -51,7 +51,6 @@ export function inspectSite(command, doc, site) {
       return error('予約詳細の照会条件が変わりました。再取得してください。')
     const data = new URLSearchParams(new doc.defaultView.FormData(form))
     data.set('action','Enter')
-    data.set('txtFunctionCode','')
     data.set('selectedYoyakuUniqKey',command.key)
     return doc.defaultView.fetch(endpoint.href, {
       method:'POST', body:data, credentials:'same-origin', redirect:'error',
@@ -192,7 +191,7 @@ export async function parseRow(row, month, siteId = 'ajisai') {
     date, start, end, from: stamp(start), to: stamp(end), timeLabel: row.time.replace(/\s+/g,' ').trim(), place, genre: row.genre }
 }
 
-export async function collect(step, months, progress = () => {}, source = undefined, siteId = 'ajisai') {
+export async function collect(step, months, progress = () => {}, source = undefined, siteId = 'ajisai', lookupDate = () => undefined) {
   if (!months.length) throw Error('取得する月がありません。')
   const reservations = [], ids = new Set(), report = []
   for (const month of months) {
@@ -211,20 +210,30 @@ export async function collect(step, months, progress = () => {}, source = undefi
           String(p.counts) !== String(counts) || (total && String(p.range) !== String([total,offset+1,last])) ||
           p.rows.length !== last - offset || p.next !== (last < total))
         throw Error(month + ' の件数・表示条件・ページ順が不一致です。取得を中止しました。')
+      const pending = []
       for (const raw of p.rows) {
         const r = await parseRow(raw, month, siteId)
         if (!r) continue
         if (ids.has(r.id)) throw Error('同じ予約キーが再出現しました。再取得してください。')
         ids.add(r.id)
         if (siteId === 'ajisai' && source) {
-          progress(month + ' ・ 予約詳細 ' + (active+1) + ' / ' + used + ' 件目を確認中')
-          const detail = await step({action:'detail', key:raw.key, month, source})
-          if (!detail?.applicationDate) throw Error('申込日が取得できません。再取得してください。')
-          r.applicationDate = detail.applicationDate
           r.riyoshaName ||= source
+          r.applicationDate = lookupDate(r)
+          if (!r.applicationDate) pending.push(r)
         }
         reservations.push(r)
         active++
+      }
+      // 一覧ドキュメントを維持し、同時照会を2件までに制限する。
+      for (let i = 0; i < pending.length; i += 2) {
+        progress(month + ' ・ ' + pages + 'ページ目の予約詳細 ' + (i+1) + ' / ' + pending.length + ' 件目を確認中')
+        const batch = await Promise.allSettled(pending.slice(i,i+2).map(async r => {
+          const detail = await step({action:'detail', key:r.reservationId, month, source})
+          if (!detail?.applicationDate) throw Error('申込日が取得できません。再取得してください。')
+          r.applicationDate = detail.applicationDate
+        }))
+        const failure = batch.find(result => result.status === 'rejected')
+        if (failure) throw failure.reason
       }
       if (!p.next) break
       offset = last

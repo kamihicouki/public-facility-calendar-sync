@@ -304,3 +304,26 @@ export function actionsFor(preview, choices, deleteIds) {
   if (pending.size) throw Error('削除候補が一致しません。')
   return writes
 }
+
+// 同じ利用者の自動生成部分だけを参照し、自由記述や別の予定は使わない。
+export function applicationDates(events, account) {
+  const index = new Map()
+  for (const e of events) {
+    const meta = e.extendedProperties?.private
+    if (!account || meta?.facilityAccount !== account || meta.facilitySite !== 'ajisai' ||
+        meta.ajisaiSource !== 'v1' || meta.ajisaiId !== e.id || e.status === 'cancelled') continue
+    const block = e.description?.split(/\r?\n\s*\r?\n/)[0]
+    if (block?.startsWith(heading+'\n')) index.set(e.id,block)
+  }
+  return r => {
+    const block = index.get(r.id)
+    if (!block || descriptionValue(block,'reservationId') !== r.reservationId ||
+        descriptionValue(block,'name') !== r.riyoshaName) return
+    const date = descriptionValue(block,'date')
+    const m = date?.match(/^(\d{4})年(\d{1,2})月(\d{1,2})日\(([日月火水木金土])\)$/)
+    if (!m) return
+    const d = new Date(Date.UTC(+m[1],+m[2]-1,+m[3]))
+    if (d.getUTCMonth() === +m[2]-1 && d.getUTCDate() === +m[3] &&
+        '日月火水木金土'[d.getUTCDay()] === m[4] && d.toISOString().slice(0,10) <= r.date) return date
+  }
+}

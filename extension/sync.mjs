@@ -2,7 +2,7 @@ import { verifyBeforeWrite } from './preflight.mjs'
 import { monthPicker, monthLabel } from './months.mjs'
 import { authorize, validClientId } from './auth.mjs'
 import { siteFor, sourceTab, openList, collect } from './site.mjs'
-import { fields, accountTag, google, mirror, actionsFor, editable, bulkChoices } from './calendar.mjs'
+import { applicationDates, fields, accountTag, google, mirror, actionsFor, editable, bulkChoices } from './calendar.mjs'
 import { findRegions, matches } from './regions.mjs'
 import { DEFAULT_SETTINGS, STORAGE_KEYS, normalizeSettings } from './settings.mjs'
 
@@ -402,13 +402,15 @@ action('scan', async () => {
   const months = list.months.filter(m => m >= first && m <= last)
   const span = (+last.slice(0,4)-Number(first.slice(0,4)))*12 + Number(last.slice(4))-Number(first.slice(4))+1
   if (months.length !== span) throw Error('指定範囲を取得できません。選択可能な年月は ' + list.months.map(m=>monthLabel(Number(m.slice(0,4))*12+Number(m.slice(4))-1)).join('、') + ' です。')
-  const { reservations, report } = await collect(step, months, status, list.source, site.id)
+  const account = await accountTag(site.id,id,list.source)
+  status('同期済みの申込日を確認中…')
+  const events = await api.events(id,months)
+  const { reservations, report } = await collect(step, months, status, list.source, site.id, applicationDates(events,account))
   const collectedAt = Date.now()
   status('既存予定と照合中…')
   const dedicated = $('dedicated').checked
-  const account = await accountTag(site.id,id,list.source)
   for (const r of reservations) r.account = account
-  const result = mirror(reservations,await api.events(id,months),months,site.id,dedicated,account)
+  const result = mirror(reservations,events,months,site.id,dedicated,account)
   result.account = account
   result.dedicated = dedicated
   preview(id,tab.id,list.source,report,result,collectedAt,site)
