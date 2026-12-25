@@ -22,9 +22,43 @@ const mirrorEvents = [
   sample('outside','前月からの予定','2026-12-31',{end:{dateTime:'2027-01-01T11:00:00+09:00'}})
 ]
 let current, version = 0
+const memStore = {}
+const storeListeners = []
 window.chrome ??= {}
 Object.assign(window.chrome, {
-  runtime: {getManifest:()=>({oauth2:{client_id:'123456789012-local.apps.googleusercontent.com',scopes:[]}})},
+  action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
+  storage: {
+    local: {
+      get: async keys => {
+        if (!keys) return { ...memStore }
+        const list = Array.isArray(keys) ? keys : [keys]
+        return Object.fromEntries(list.filter(k => Object.hasOwn(memStore, k)).map(k => [k, memStore[k]]))
+      },
+      set: async items => {
+        const changes = {}
+        for (const [k, v] of Object.entries(items)) {
+          changes[k] = { oldValue: memStore[k], newValue: v }
+          memStore[k] = v
+        }
+        storeListeners.forEach(fn => fn(changes, 'local'))
+      }
+    },
+    onChanged: { addListener: fn => storeListeners.push(fn) }
+  },
+  runtime: {
+    getManifest:()=>({oauth2:{client_id:'123456789012-local.apps.googleusercontent.com',scopes:[]}}),
+    sendMessage: async msg => {
+      if (msg?.type === 'RETRY_PENDING_QUEUE') return { ok: true, done: 0, remaining: 0, errors: [] }
+      if (msg?.type === 'CAPTURE_ACTIVE_TAB') {
+        const mod = await import('/extension/dom-capture.mjs')
+        const snapshot = mod.capturePageStructure(frame.contentDocument, frame.contentWindow.location.href, { maskPii: msg.maskPii })
+        const list = mod.appendCapture(memStore.ajisaiPageCaptures, snapshot, 30)
+        await window.chrome.storage.local.set({ ajisaiPageCaptures: list })
+        return { ok: true, snapshot }
+      }
+      return { ok: true }
+    }
+  },
   identity: {getAuthToken:async()=>({token:'local'})},
   tabs:{query:async()=>[{id:1,url:'https://shisetsu-yoyaku.jp/ajisai/'}],get:async()=>({status:'complete'})},
   scripting:{executeScript:async ({func,args})=>{

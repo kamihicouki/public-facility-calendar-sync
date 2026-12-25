@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
   "minimum_chrome_version": "116",
-  "name": "公共施設予約カレンダー同期｜神戸市あじさいネット",
-  "description": "体育館やテニスコートなどの公共施設予約を Google カレンダーに同期。種目・施設名で絞り込み、サイドパネルで予定の追加・変更・削除を確認してから反映できます。",
-  "version": "0.7.0",
+  "name": "公共施設予約アシスト＆カレンダー同期｜神戸市あじさいネット",
+  "description": "神戸市あじさいネットの空き枠選択後の予約アシスト・取消しアシスト（デフォルトは最終確定手前で停止）、確定直後の Google カレンダー即時反映（予約追加・取消削除）、一括同期、ページ構造収集に対応した拡張機能です。",
+  "version": "0.8.0",
   "action": {
-    "default_title": "公共施設予約カレンダー同期",
+    "default_title": "公共施設予約アシスト＆カレンダー同期",
     "default_icon": {
       "16": "icons/16.png",
       "32": "icons/32.png",
@@ -14,16 +14,20 @@
     }
   },
   "background": {
-    "service_worker": "worker.js"
+    "service_worker": "worker.js",
+    "type": "module"
   },
   "permissions": [
     "activeTab",
+    "tabs",
     "scripting",
     "identity",
-    "sidePanel"
+    "sidePanel",
+    "storage"
   ],
   "host_permissions": [
-    "https://www.googleapis.com/*"
+    "https://www.googleapis.com/*",
+    "https://shisetsu-yoyaku.jp/ajisai/*"
   ],
   "oauth2": {
     "scopes": [
@@ -31,6 +35,30 @@
       "https://www.googleapis.com/auth/calendar.events"
     ]
   },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://shisetsu-yoyaku.jp/ajisai/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "assist-content.mjs",
+        "assist-core.mjs",
+        "dom-capture.mjs",
+        "settings.mjs"
+      ],
+      "matches": [
+        "https://shisetsu-yoyaku.jp/*"
+      ]
+    }
+  ],
   "side_panel": {
     "default_path": "sync.html"
   },

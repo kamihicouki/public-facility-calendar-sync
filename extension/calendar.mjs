@@ -1,4 +1,5 @@
 import { heading, lines } from './format.mjs'
+import { formatCanonicalReservationNumber } from './assist-core.mjs'
 
 export function google(token, request = fetch) {
   async function call(path, method = 'GET', body, etag) {
@@ -53,7 +54,8 @@ export function google(token, request = fetch) {
         throw Error('対象外の予定です。')
       const patch = row.kind === 'update' ? fields(r,e) : { extendedProperties }
       return call(path + '/' + encodeURIComponent(e.id), 'PATCH', patch, e.etag)
-    }
+    },
+    createRaw: (id, body) => call(endpoint(id), 'POST', body)
   }
 }
 
@@ -182,7 +184,8 @@ export function uniqueLinks(rows) {
     const found = candidates.filter(e => {
       if (!sameTime(r,e)) return false
       const reservationId = descriptionValue(e.description,'reservationId')
-      if (reservationId && reservationId !== r.reservationId) return false
+      const canonicalId = formatCanonicalReservationNumber(r.reservationId)
+      if (reservationId && reservationId !== r.reservationId && (!canonicalId || reservationId !== canonicalId)) return false
       if (norm(e.summary) === legacy) return true
       // 新形式の短いタイトルだけでは別室・別種目を区別できない。
       if (norm(e.summary) !== title) return false

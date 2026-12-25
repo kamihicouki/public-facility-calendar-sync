@@ -43,7 +43,7 @@ function list(data) {
 }
 createServer(async (req,res)=>{
   const path = req.url.split('?')[0]
-  if (/^\/(extension\/(preflight.mjs|months.mjs|auth.mjs|sync.mjs|style.css|calendar.mjs|format.mjs|site.mjs|regions.mjs)|test\/demo.mjs)$/.test(path)) {
+  if (/^\/(extension\/(preflight.mjs|months.mjs|auth.mjs|sync.mjs|style.css|calendar.mjs|format.mjs|site.mjs|regions.mjs|settings.mjs|assist-core.mjs|dom-capture.mjs|instant-sync.mjs)|test\/demo.mjs)$/.test(path)) {
     res.setHeader('Content-Type', path.endsWith('css')?'text/css':'text/javascript')
     return res.end(await readFile(new URL('..'+path,import.meta.url)))
   }
@@ -60,18 +60,25 @@ createServer(async (req,res)=>{
   const screens = {
     '/pause':'<form name="menu.PauseRiyoshaInfo.Form" method="post" action="/menu/PauseRiyoshaInfo.cgi">現在、一時停止中です。'+link('Continue','処理選択に進む')+'</form>',
     '/menu/PauseRiyoshaInfo.cgi':'<form method="post" action="/menu/Menu.cgi">処理選択 '+menu+'</form>',
+    '/yoyaku/CalendarStatusBrowser.cgi':'<p>利用者名：テスト団体</p><div class="kaikan_title">青空体育館</div><table summary="空き状況を確認するための表"><tr><td class="shisetu_name"><strong>体育室Ａ</strong></td></tr><tr><th>時間帯</th><th class="day">12月28日</th></tr><tr><td class="facmdstime">09:00～11:00</td><td><input type="hidden" name="checkYoyakuStatus" value="1"><input type="image" src="btn_aki.gif" alt="空き"></td></tr></table><div id="pagerbox"><a href="/yoyaku/CalendarStatusSelect.cgi" onclick="return true;">次に進む</a></div>',
+    '/yoyaku/CalendarStatusSelect.cgi':'<p>利用者名：テスト団体</p><form method="post" action="/yoyaku/ShinseiEntry.cgi"><table><tr><th>施設</th><td>青空体育館</td></tr><tr><th>利用日</th><td>2026年12月28日</td></tr><tr><th>時間</th><td>09:00～11:00</td></tr></table><input type="text" name="numberOfRiyosha" value=""><input type="text" name="nameOfRiyosha" value="テスト団体"><div id="pagerbox"><a href="#" onclick="document.forms[0].submit();return false;">次に進む</a></div></form>',
+    '/yoyaku/ShinseiEntry.cgi':'<p>利用者名：テスト団体</p><textarea name="txtAgreement">利用規約</textarea><a href="#" onclick="return false;"><img id="img_chkRiyoKiyaku" alt="利用規約に同意"></a><div class="centered-paranemic-ul-div"><ul><li><a href="/yoyaku/ReserveComplete.cgi" onclick="isSubmitDataSetConfirm(\'Enter\');return true;">確定する</a></li></ul></div>',
+    '/yoyaku/ReserveComplete.cgi':'<p>利用者名：テスト団体</p><div class="numbox">予約番号: 2026-123456</div><p>予約申込が完了しました。</p><a href="/yoyaku/CalendarStatusBrowser.cgi" onclick="isSubmitDataSet(\'StatusSelect\');return true;">同条件で予約</a>',
+    '/yoyaku/YoyakuDetail.cgi':'<p>利用者名：テスト団体</p><input type="hidden" name="selectedYoyakuUniqKey" value="202612_000_00_0_2026_123456_0"><table summary="予約内容詳細"><tr><th>施設名</th><td>青空体育館</td></tr><tr><th>利用日</th><td>2026年12月28日</td></tr><tr><th>時間</th><td>09:00～11:00</td></tr></table><a href="/yoyaku/CancelComplete.cgi"><input type="button" value="予約取消"></a>',
+    '/yoyaku/CancelComplete.cgi':'<p>利用者名：テスト団体</p><p>予約取消完了</p>',
     '/other':nav, '/login':'ログインしてください', '/maintenance':'メンテナンス中',
-    '/':'<a href="/pause">一時停止</a>　<a href="/menu/PauseRiyoshaInfo.cgi">処理選択</a>　<a href="/other">共通メニュー</a>　<a href="/demo?tab=1">同期テスト</a>'
+    '/':'<a href="/pause">一時停止</a>　<a href="/menu/PauseRiyoshaInfo.cgi">処理選択</a>　<a href="/other">共通メニュー</a>　<a href="/yoyaku/CalendarStatusBrowser.cgi">予約カレンダー</a>　<a href="/yoyaku/YoyakuDetail.cgi">予約詳細</a>　<a href="/demo?tab=1">同期テスト</a>'
   }
   const content = ['/menu/Menu.cgi','/yoyaku/RiyoshaYoyakuList.cgi'].includes(path)?list(data):screens[path] || '404'
   res.end(`<!doctype html><meta charset="utf-8"><title>模擬あじさいネット</title>${content}
   <script>
   function oneClickSubmit(name){ if(name==='txtFunctionCode')document.forms[0].submit() }
   function isNextFuncCodeSet(){document.forms[0].submit()}
+  function isSubmitDataSetConfirm(){ return true }
   function isSubmitDataSet(action){
     const f=document.forms[document.forms.length-1]
-    if(f.pageIndex) f.pageIndex.value=action==='Setup'?0:Number(f.pageIndex.value)+(action==='NextPage'?1:-1)
-    f.submit()
+    if(f && f.pageIndex) f.pageIndex.value=action==='Setup'?0:Number(f.pageIndex.value)+(action==='NextPage'?1:-1)
+    if(f) f.submit()
   }
   </script>`)
 }).listen(8788,'127.0.0.1',()=>console.log('http://127.0.0.1:8788/'))

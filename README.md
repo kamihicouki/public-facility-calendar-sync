@@ -1,12 +1,16 @@
-# 公共施設予約カレンダー同期
+# 公共施設予約アシスト＆カレンダー同期
 
 [![Tests](https://github.com/kamihicouki/public-facility-calendar-sync/actions/workflows/test.yml/badge.svg)](https://github.com/kamihicouki/public-facility-calendar-sync/actions/workflows/test.yml) · [MIT](LICENSE) · [プライバシー](PRIVACY.md)
 
-神戸市「あじさいネット」の公共施設予約を、Chrome のサイドパネルから Google カレンダーに反映する非公式の拡張機能です。各自治体・運営者・Google との提携はありません。
+神戸市「あじさいネット」の **予約アシスト・取消しアシスト** と **Google カレンダー即時／一括同期** を行う非公式の Chrome 拡張機能です。各自治体・運営者・Google との提携はありません。
 
-ログイン済みのタブで、同期先と対象月を選びます。月ごとに50件ずつ最終ページまで取得し、日時・施設・区分・ジャンルを照合します。予定の作成、関連付け、更新、削除は手動で確定します。ログイン操作、パスワードの取得・保存、予約サイトの予約変更・取消は行いません。
+- **予約アシスト**：空き枠を選択すると「次に進む」へフォーカスし、人数入力・利用規約同意を人間風のペースで進めて申し込み直前で停止します。任意設定で最終確定や「同条件で予約」まで自動実行できます。
+- **取消しアシスト**：予約一覧に予約キーと「取消アシスト」ボタンを表示し、予約詳細画面の「予約取消」直前まで案内します。任意設定で最終取消しまで自動実行できます。
+- **確定直後の即時反映**：予約完了時は Google カレンダーへ即時追加（Field Finder 書式）、取消完了時は該当予定を即時削除します（`#`/`＃` 保護予定は削除しません）。失敗時は保留キューへ保存し、サイドパネルから再試行できます。
+- **ページ構造収集（デバッグ）**：各画面のフォーム・ボタン・`onclick`・テーブル・DOM 骨格を収集して JSON 出力できます（個人情報マスクは初期状態でオン）。
+- **一括同期**：従来の月別・全ページ照会による作成・関連付け・更新・削除もそのまま利用できます。ログイン操作やパスワードの取得・保存は行いません。
 
-[模擬データで試す](#demo) · [ソースから設定する](#setup) · [使い方](#usage)
+[模擬データで試す](#demo) · [ソースから設定する](#setup) · [使い方](#usage) · [アシストと構造収集](#assist)
 
 ## [地域・施設から探す](docs/regions/README.md)
 
@@ -93,13 +97,25 @@ Chrome 116 以降と Node.js 22 以降を使用します。公開リポジトリ
 
 | 権限 | 用途 |
 |---|---|
-| sidePanel | 予約同期の画面を Chrome のサイドパネルに表示 |
-| activeTab、scripting | アイコンを押した予約サイトのタブだけで、既存の画面を移動し表示情報を読む |
+| sidePanel | 一括同期・アシスト設定・構造収集の画面を Chrome のサイドパネルに表示 |
+| activeTab、tabs、scripting | 予約サイトのタブを確認し、予約一覧の取得・ページ構造の収集を実行 |
+| storage | アシスト設定、即時反映先カレンダー、最近の履歴、保留キュー、ページ構造スナップショットを端末内に保存 |
+| `https://shisetsu-yoyaku.jp/ajisai/*` | 神戸市あじさいネット上で予約・取消しアシスト、完了画面の検知、構造収集を行うコンテンツスクリプトを動作 |
 | identity、www.googleapis.com | Chrome の Google 認証と Calendar API 通信 |
 | https://www.googleapis.com/auth/calendar.calendarlist.readonly | 登録カレンダーの一覧を取得 |
 | https://www.googleapis.com/auth/calendar.events | 予定の参照・作成・編集・削除。許可は複数カレンダーに及ぶため、反映前に選択先を必ず確認 |
 
 [Chrome Identity](https://developer.chrome.com/docs/extensions/reference/api/identity)・[activeTab](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab)・[CalendarList](https://developers.google.com/workspace/calendar/api/v3/reference/calendarList/list)・[予定一覧](https://developers.google.com/workspace/calendar/api/v3/reference/events/list)・[予定作成と ID](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert)
+
+<a id="assist"></a>
+## 予約・取消しアシストとページ構造収集
+
+1. 「一括同期」タブで **Google に接続** し、同期先カレンダーを選択します（選択先が即時反映先として自動保存されます）。
+2. 「アシスト」タブで操作ペース（速め／標準／ゆっくり）、既定の利用者数（初期値 `10`）、予約・取消しアシスト、即時反映、予約キー表示、「同条件で予約」の自動クリックを切り替えます。
+3. **最終確定の自動実行（任意）**：初期設定では申し込み・取消しの直前で停止し、内容を確認してから手動で確定します。「予約の最終確定まで自動実行」「取消しの最終確定まで自動実行」は警告欄から任意でオンにできます。
+4. **即時反映と保留キュー**：予約確定時は Field Finder 書式で予定を作成し、取消確定時は該当予定を削除します（予約キー → 予約番号 → 一意な日時・施設の順で照合し、`#`/`＃` 保護予定は削除しません）。オフライン・未認証等で失敗した場合は保留キューに入り、サイドパネルから再試行できます。
+5. **停止方法**：画面右下のステータス表示（HUD）の「停止 (Esc)」ボタンまたは `Esc` キーで即座に停止できます。
+6. **構造収集（デバッグ）**：「構造収集」タブの「現在のページ構造を収集」または HUD の「構造収集」ボタンで現在の画面のフォーム・ボタン・テーブル・DOM 骨格を保存し、JSON コピー／ダウンロードできます。個人情報のマスクは初期状態でオンです。
 
 <a id="usage"></a>
 ## 取得期間を選ぶ

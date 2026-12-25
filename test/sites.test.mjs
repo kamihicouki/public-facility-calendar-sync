@@ -107,3 +107,33 @@ test('件数だけで表がない場合や、抽選・仮予約を含む一覧�
     assert.match(inspectSite(null,doc,kobe).error,/未確定/)
   }
 })
+
+test('神戸市の0件月は件数・検索結果表がなくても空警告テーブルを0件として扱う',async()=>{
+  const option={value:'202612',text:'2026年12月'}
+  const ym={options:[option],selectedOptions:[option],value:'202612'}
+  const size={value:'50',options:[{text:'50'}]}
+  const order={value:'2'}
+  const warningTable={innerText:' 該当する予約・利用申込がありません。 '}
+  let clicks=0
+  const form={
+    querySelector:s=>s.includes('riyoShinseiYM')?ym:s.includes('reqDisplayInfoNum')?size:s.includes('reqDisplayInfoOrder')?order:s.includes('Setup')?{click(){clicks++}}:null,
+    querySelectorAll:s=>s==='table'?[warningTable]:[]
+  }
+  const errEl={innerText:''}
+  const doc={
+    body:{innerText:'利用者名：テスト団体\n利用年月 2026年12月 該当する予約・利用申込がありません。'},
+    querySelector:s=>s.includes('RiyoshaYoyakuList')?form:s==='#errcolumn'?errEl:null,
+    querySelectorAll:()=>[]
+  }
+  const read=async cmd=>{
+    assert.ok(inspectSite(cmd,doc,kobe).clicked)
+    return inspectSite(null,doc,kobe)
+  }
+  const result=await collect(read,['202612'],()=>{},'テスト団体',kobe.id)
+  assert.equal(result.report[0].active,0)
+  assert.equal(result.report[0].cancelled,0)
+  assert.equal(clicks,1)
+
+  warningTable.innerText='エラーが発生しました'
+  await assert.rejects(collect(read,['202612'],()=>{},'テスト団体',kobe.id))
+})

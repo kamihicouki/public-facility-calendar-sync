@@ -3,10 +3,50 @@ import { monthPicker, monthLabel } from './months.mjs'
 import { authorize, validClientId } from './auth.mjs'
 import { siteFor, sourceTab, openList, collect } from './site.mjs'
 import { fields, accountTag, google, mirror, actionsFor, editable, bulkChoices } from './calendar.mjs'
-
 import { findRegions, matches } from './regions.mjs'
+import { DEFAULT_SETTINGS, STORAGE_KEYS, normalizeSettings } from './settings.mjs'
 
 const $ = id => document.getElementById(id)
+const localStore = globalThis.chrome?.storage?.local
+let assistSettings = { ...DEFAULT_SETTINGS }
+
+const tabs = Array.from(document.querySelectorAll('[role="tab"]'))
+const panels = {
+  'tab-sync': $('panel-sync'),
+  'tab-assist': $('panel-assist'),
+  'tab-capture': $('panel-capture')
+}
+
+function selectTab(selected, moveFocus = false) {
+  for (const tab of tabs) {
+    const active = tab === selected
+    tab.ariaSelected = String(active)
+    tab.toggleAttribute('focusgroupstart', active)
+    if (panels[tab.id]) panels[tab.id].hidden = !active
+  }
+  if (moveFocus) selected.focus()
+}
+
+for (const tab of tabs) {
+  tab.addEventListener('click', () => selectTab(tab))
+  tab.addEventListener('keydown', event => {
+    const index = tabs.indexOf(tab)
+    if (event.key === 'ArrowRight') {
+      event.preventDefault()
+      selectTab(tabs[(index + 1) % tabs.length], true)
+    } else if (event.key === 'ArrowLeft') {
+      event.preventDefault()
+      selectTab(tabs[(index - 1 + tabs.length) % tabs.length], true)
+    } else if (event.key === 'Home') {
+      event.preventDefault()
+      selectTab(tabs[0], true)
+    } else if (event.key === 'End') {
+      event.preventDefault()
+      selectTab(tabs[tabs.length - 1], true)
+    }
+  })
+}
+
 function searchRegions() {
   const results = findRegions($('region').value)
   $('results').replaceChildren(...results.map(r=>{
@@ -31,6 +71,14 @@ function status(message, error = false) {
   $('message').className = error ? 'error' : ''
   $('message').textContent = message
 }
+function assistStatus(message, error = false) {
+  $('assistMessage').className = error ? 'error' : ''
+  $('assistMessage').textContent = message
+}
+function captureStatus(message, error = false) {
+  $('captureStatus').className = error ? 'error' : ''
+  $('captureStatus').textContent = message
+}
 function reset() {
   session = null
   $('connect').hidden = false
@@ -39,7 +87,24 @@ function reset() {
   $('preview').hidden = true
   for (const id of ['rows','orphanList','heldList','deleteList']) $(id).replaceChildren()
 }
-$('calendar').oninput = () => { $('dedicated').checked = false; reset() }
+async function persistSettings(patch) {
+  assistSettings = normalizeSettings({ ...assistSettings, ...patch })
+  if (localStore) await localStore.set({ [STORAGE_KEYS.SETTINGS]: assistSettings })
+  renderAssistTarget()
+}
+function renderAssistTarget() {
+  if (assistSettings.calendarId) {
+    $('assistTarget').textContent = assistSettings.calendarName || assistSettings.calendarId
+    $('assistTargetId').textContent = assistSettings.calendarId
+  } else {
+    $('assistTarget').textContent = '未設定（「一括同期」タブで Google に接続して同期先カレンダーを選択してください）'
+    $('assistTargetId').textContent = ''
+  }
+}
+$('calendar').oninput = () => {
+  $('dedicated').checked = false
+  reset()
+}
 function action(id, fn) {
   $(id).onclick = async () => {
     const controls = [...document.querySelectorAll('button,input,select')]
@@ -86,6 +151,11 @@ action('connect', async () => {
   }
   if ($('calendar').length === 1) throw Error('書き込み可能なカレンダーがありません。')
   api = client
+  if (assistSettings.calendarId && Array.from($('calendar').options).some(o => o.value === assistSettings.calendarId)) {
+    $('calendar').value = assistSettings.calendarId
+    $('identifier').textContent = assistSettings.calendarId
+    $('account').hidden = false
+  }
   $('connect').textContent = '再接続'
   status('同期先と取得する月を選んでください。')
 })
@@ -285,8 +355,11 @@ $('choose').onclick = () => {
 }
 $('edit').onclick = () => { reset(); window.scrollTo(0,0) }
 $('calendar').onchange = () => {
-  $('identifier').textContent = $('calendar').value
-  $('account').hidden = !$('calendar').value
+  const value = $('calendar').value
+  const label = value ? $('calendar').selectedOptions[0].text : ''
+  $('identifier').textContent = value
+  $('account').hidden = !value
+  persistSettings({ calendarId: value, calendarName: label }).catch(() => {})
 }
 function preview(id,tabId,source,report,result,collectedAt,site) {
   const {rows,links} = result
@@ -395,6 +468,201 @@ action('commit', async () => {
   reset()
   status(done+'件を反映しました（削除 '+deletes+'件）。')
 })
+
+const settingBindings = [
+  ['optAssistEnabled', 'assistEnabled', 'checkbox'],
+  ['optReserveAssist', 'reserveAssistEnabled', 'checkbox'],
+  ['optCancelAssist', 'cancelAssistEnabled', 'checkbox'],
+  ['optInstantSync', 'instantSyncEnabled', 'checkbox'],
+  ['optShowKeys', 'showUniqueKeys', 'checkbox'],
+  ['optSameCondition', 'autoSameCondition', 'checkbox'],
+  ['optAutoReserve', 'autoSubmitReserve', 'checkbox'],
+  ['optAutoCancel', 'autoSubmitCancel', 'checkbox'],
+  ['optPeopleCount', 'defaultPeopleCount', 'value'],
+  ['optHumanPace', 'humanPace', 'value'],
+  ['optDebugAuto', 'debugAutoCapture', 'checkbox'],
+  ['optDebugMask', 'debugMaskPii', 'checkbox']
+]
+
+function applySettingsToForm(s) {
+  assistSettings = normalizeSettings(s)
+  for (const [id, key, mode] of settingBindings) {
+    const el = $(id)
+    if (!el) continue
+    if (mode === 'checkbox') el.checked = Boolean(assistSettings[key])
+    else el.value = String(assistSettings[key])
+  }
+  renderAssistTarget()
+}
+
+for (const [id, key, mode] of settingBindings) {
+  const el = $(id)
+  if (!el) continue
+  el.addEventListener('change', async () => {
+    const patch = mode === 'checkbox' ? { [key]: el.checked } : { [key]: el.value }
+    await persistSettings(patch)
+    if (mode === 'value') el.value = String(assistSettings[key])
+    if (key.startsWith('debug')) captureStatus('設定を保存しました。')
+    else assistStatus('設定を保存しました。')
+  })
+}
+
+function renderLogs(logs) {
+  const list = Array.isArray(logs) ? logs : []
+  $('activityEmpty').hidden = list.length > 0
+  $('activityLog').replaceChildren(...list.map(entry => {
+    const item = element('div', '', 'logItem')
+    const header = element('div', '', 'line')
+    header.append(element('strong', entry.summary || entry.kind), element('span', entry.status || 'info', 'badge ' + (entry.status || '')))
+    const time = entry.at ? jst.format(new Date(entry.at)) : ''
+    item.append(header, element('small', [time, entry.detail].filter(Boolean).join(' ・ ')))
+    return item
+  }))
+}
+
+function renderPending(queue) {
+  const list = Array.isArray(queue) ? queue : []
+  $('pendingBox').hidden = list.length === 0
+  $('pendingCount').textContent = `${list.length}件`
+  $('pendingList').replaceChildren(...list.map(item => {
+    const row = element('div', '', 'pendingItem')
+    const label = item.kind === 'cancel' ? '取消' : '予約'
+    const rec = item.record || {}
+    row.append(
+      element('strong', `${label} ・ ${rec.date || ''} ${rec.timeLabel || ''} ${rec.place || ''}`.trim()),
+      element('small', item.error || '再試行待ち')
+    )
+    return row
+  }))
+}
+
+let currentCaptures = []
+function renderCaptures(captures) {
+  currentCaptures = Array.isArray(captures) ? captures : []
+  $('captureCount').textContent = `${currentCaptures.length}件`
+  $('captureEmpty').hidden = currentCaptures.length > 0
+  $('captureList').replaceChildren(...currentCaptures.map(snap => {
+    const item = element('div', '', 'captureItem')
+    const details = document.createElement('details')
+    const time = snap.capturedAt ? jst.format(new Date(snap.capturedAt)) : ''
+    const path = snap.url?.pathname || ''
+    details.append(element('summary', `${snap.screen || 'unknown'} ・ ${path} (${time})`))
+    const jsonText = JSON.stringify(snap, null, 2)
+    const pre = element('pre', jsonText, 'capturePre')
+    const copyBtn = element('button', 'この JSON をコピー', 'outline')
+    copyBtn.type = 'button'
+    copyBtn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(jsonText)
+        captureStatus('JSON をクリップボードにコピーしました。')
+      } catch {
+        captureStatus('コピーに失敗しました。', true)
+      }
+    })
+    details.append(pre, copyBtn)
+    item.append(details)
+    return item
+  }))
+}
+
+$('pendingRetry').addEventListener('click', async () => {
+  try {
+    assistStatus('保留分を再試行しています…')
+    const reply = await chrome.runtime.sendMessage({ type: 'RETRY_PENDING_QUEUE', interactive: true })
+    if (!reply?.ok) throw Error(reply?.error || '再試行に失敗しました。')
+    assistStatus(`再試行完了: ${reply.done}件反映 / 残り ${reply.remaining}件`, reply.remaining > 0)
+  } catch (err) {
+    assistStatus(err?.message || '再試行に失敗しました。', true)
+  }
+})
+
+$('pendingDiscard').addEventListener('click', async () => {
+  if (!localStore) return
+  await localStore.set({ [STORAGE_KEYS.PENDING_QUEUE]: [] })
+  if (chrome.action?.setBadgeText) await chrome.action.setBadgeText({ text: '' }).catch(() => {})
+  renderPending([])
+  assistStatus('保留キューを破棄しました。')
+})
+
+$('clearLogs').addEventListener('click', async () => {
+  if (!localStore) return
+  await localStore.set({ [STORAGE_KEYS.ACTIVITY_LOG]: [] })
+  renderLogs([])
+})
+
+$('captureNow').addEventListener('click', async () => {
+  try {
+    captureStatus('ページ構造を収集中…')
+    const reply = await chrome.runtime.sendMessage({
+      type: 'CAPTURE_ACTIVE_TAB',
+      maskPii: assistSettings.debugMaskPii
+    })
+    if (!reply?.ok) throw Error(reply?.error || '構造収集に失敗しました。')
+    captureStatus(`保存しました（画面種別: ${reply.snapshot.screen}）`)
+  } catch (err) {
+    captureStatus(err?.message || '構造収集に失敗しました。', true)
+  }
+})
+
+$('copyAllCaptures').addEventListener('click', async () => {
+  if (!currentCaptures.length) return captureStatus('コピー対象がありません。')
+  try {
+    await navigator.clipboard.writeText(JSON.stringify(currentCaptures, null, 2))
+    captureStatus(`${currentCaptures.length}件の JSON をコピーしました。`)
+  } catch {
+    captureStatus('クリップボードへのコピーに失敗しました。', true)
+  }
+})
+
+$('downloadCaptures').addEventListener('click', () => {
+  if (!currentCaptures.length) return captureStatus('出力対象がありません。')
+  const blob = new Blob([JSON.stringify(currentCaptures, null, 2)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `ajisai-captures-${new Date().toISOString().slice(0, 10)}.json`
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  captureStatus(`${currentCaptures.length}件の JSON をダウンロードしました。`)
+})
+
+$('clearCaptures').addEventListener('click', async () => {
+  if (!localStore) return
+  await localStore.set({ [STORAGE_KEYS.CAPTURES]: [] })
+  renderCaptures([])
+  captureStatus('収集履歴を消去しました。')
+})
+
+async function initAssistAndCaptureState() {
+  if (!localStore) {
+    applySettingsToForm(DEFAULT_SETTINGS)
+    renderLogs([])
+    renderPending([])
+    renderCaptures([])
+    return
+  }
+  const data = await localStore.get([
+    STORAGE_KEYS.SETTINGS,
+    STORAGE_KEYS.ACTIVITY_LOG,
+    STORAGE_KEYS.PENDING_QUEUE,
+    STORAGE_KEYS.CAPTURES
+  ])
+  applySettingsToForm(data[STORAGE_KEYS.SETTINGS])
+  renderLogs(data[STORAGE_KEYS.ACTIVITY_LOG])
+  renderPending(data[STORAGE_KEYS.PENDING_QUEUE])
+  renderCaptures(data[STORAGE_KEYS.CAPTURES])
+
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local') return
+    if (changes[STORAGE_KEYS.SETTINGS]) applySettingsToForm(changes[STORAGE_KEYS.SETTINGS].newValue)
+    if (changes[STORAGE_KEYS.ACTIVITY_LOG]) renderLogs(changes[STORAGE_KEYS.ACTIVITY_LOG].newValue)
+    if (changes[STORAGE_KEYS.PENDING_QUEUE]) renderPending(changes[STORAGE_KEYS.PENDING_QUEUE].newValue)
+    if (changes[STORAGE_KEYS.CAPTURES]) renderCaptures(changes[STORAGE_KEYS.CAPTURES].newValue)
+  })
+}
+
+initAssistAndCaptureState().catch(() => {})
+
 if (!validClientId(oauth?.client_id)) {
   $('connect').disabled = true
   status('この版では Google 接続の準備が完了していません。配布元に設定済みの版をお問い合わせください。', true)

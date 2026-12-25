@@ -19,7 +19,7 @@ if (draft) {
 }
 const tmp = await mkdtemp(join(tmpdir(),'facility-'))
 try {
-  const files = ['auth.mjs','calendar.mjs','format.mjs','months.mjs','preflight.mjs','site.mjs','regions.mjs','style.css',
+  const files = ['assist-content.mjs','assist-core.mjs','auth.mjs','calendar.mjs','content.js','dom-capture.mjs','format.mjs','instant-sync.mjs','months.mjs','preflight.mjs','regions.mjs','settings.mjs','site.mjs','style.css',
     'sync.html','sync.mjs','worker.js', ...Object.values(manifest.icons)]
   for (const file of files) await cp(join(root,'extension',file),join(tmp,file))
   await writeFile(join(tmp,'manifest.json'), JSON.stringify(manifest,null,2))

@@ -102,7 +102,12 @@ export function inspectSite(command, doc, site) {
   const compact = body.replace(/\s/g, '')
   const totals = compact.match(/利用件数:(\d+)件取消件数:(\d+)件/)
   const range = table?.rows[0]?.innerText.normalize('NFKC').replace(/\s/g,'').match(/(\d+)件中(\d+)[~〜](\d+)件を表示/)
-  const empty = osaka && !totals && !range && table?.innerText.replace(/\s/g,'') === '該当する予約・利用申込がありません。'
+  const emptyMessage = '該当する予約・利用申込がありません。'
+  const errText = doc.querySelector?.('#errcolumn')?.innerText?.trim() || ''
+  const osakaEmpty = osaka && !totals && !range && String(table?.innerText ?? '').normalize('NFKC').replace(/\s/g,'') === emptyMessage
+  const kobeEmpty = !osaka && !totals && !range && !table && !next && !errText &&
+    Array.from(form.querySelectorAll?.('table') || []).some(t => String(t.innerText ?? '').normalize('NFKC').replace(/\s/g,'') === emptyMessage)
+  const empty = osakaEmpty || kobeEmpty
   if (totals && !table) return error('予約一覧の表が見つかりません。')
   const rows = []
   for (const tr of table?.rows || []) {

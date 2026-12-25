@@ -2,7 +2,7 @@
 <html lang="ja">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>公共施設予約カレンダー同期</title>
+<title>公共施設予約アシスト＆カレンダー同期</title>
 <link rel="stylesheet" href="style.css">
 <main>
 <header>
@@ -10,40 +10,46 @@
 <rect width="36" height="36" rx="10" fill="#3946a4"/>
 <g fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
 <rect x="8" y="10" width="20" height="18" rx="3"/><path d="M8 15h20M13 7v5m10-5v5M14 21l3 3 6-6"/></g></svg>
-<div><small>公共施設予約</small><h1>カレンダー同期</h1></div>
-<button id="connect" class="outline">Google に接続</button>
+<div><small>公共施設予約</small><h1>アシスト＆同期</h1></div>
+<button id="connect" class="outline" type="button">Google に接続</button>
 </header>
+<div class="tablist" role="tablist" focusgroup="tablist nomemory" aria-label="機能切り替え">
+<button type="button" role="tab" id="tab-sync" aria-selected="true" focusgroupstart>一括同期</button>
+<button type="button" role="tab" id="tab-assist" aria-selected="false">アシスト</button>
+<button type="button" role="tab" id="tab-capture" aria-selected="false">構造収集</button>
+</div>
+<div role="tabpanel" id="panel-sync" aria-labelledby="tab-sync">
 <section id="settings">
 <details id="regions"><summary>地域・施設から対応状況を探す</summary>
 <input type="search" id="region" aria-label="地域・施設を検索" placeholder="例　神戸市、オーパス、芦屋市 体育館">
 <small>「候補」「部分一致」は未対応です。予約サイトを開いたら、そのタブで拡張アイコンを押してください。</small>
 <div id="results"></div></details>
-<small>神戸市 あじさいネット ／ 大阪市 OPAS は照合のみ</small>
+<small>神戸市 あじさいネット（予約・取消アシスト／同期）／ 大阪市 OPAS は照合のみ</small>
 <label>同期先カレンダー<select id="calendar" disabled><option value="">接続して選択</option></select></label>
 <details id="account" hidden><summary>カレンダー ID</summary><small id="identifier"></small></details>
 <div id="period" role="group" aria-label="取得期間">
-<div class="line"><strong>取得期間</strong><button data-shift="-6" aria-label="前の6か月">‹</button><button data-shift="6" aria-label="次の6か月">›</button></div>
-<div id="presets"><button data-from="0" data-length="1">今月</button><button data-from="1" data-length="3">来月から3か月</button><button data-from="0" data-length="6">今月から半年</button></div>
+<div class="line"><strong>取得期間</strong><button type="button" data-shift="-6" aria-label="前の6か月">‹</button><button type="button" data-shift="6" aria-label="次の6か月">›</button></div>
+<div id="presets"><button type="button" data-from="0" data-length="1">今月</button><button type="button" data-from="1" data-length="3">来月から3か月</button><button type="button" data-from="0" data-length="6">今月から半年</button></div>
 <div id="monthGrid"></div>
 <output id="range" aria-live="polite"></output>
 <small id="monthHint"></small>
 </div>
 <label class="line" id="dedication"><input type="checkbox" id="dedicated">この利用者・施設予約専用のカレンダーです</label>
 <small>神戸市では予約詳細を照会し、予約ID・利用者名・申込日・料金・申込状態・支払方法を予定の説明欄に記載します。共有範囲をご確認ください。</small>
-<button id="scan" disabled>同期する</button>
+<button type="button" id="scan" disabled>同期する</button>
 <small>専用にチェックすると、予約にない手入力・CSV 予定も削除候補になります。残したい予定の先頭に # を付けてください。確認するまで変更されません。</small>
 </section>
 <p id="message" role="status"></p>
 <section id="preview" hidden>
 <small id="source"></small>
-<div class="line"><h2 id="target"></h2><button id="edit" class="outline">条件変更</button></div>
+<div class="line"><h2 id="target"></h2><button type="button" id="edit" class="outline">条件変更</button></div>
 <details><summary id="totals"></summary><div id="report"></div><small id="targetId"></small></details>
 <section id="cleanup" hidden>
 <div class="line"><h2>カレンダーの予定</h2><span id="protectedCount"></span></div>
 <p id="zero"></p>
 <details id="orphans">
 <summary id="orphanCount"></summary>
-<div class="line"><button id="removeAll" class="outline">全件選択</button><button id="keepAll" class="outline">全件解除</button></div>
+<div class="line"><button type="button" id="removeAll" class="outline">全件選択</button><button type="button" id="keepAll" class="outline">全件解除</button></div>
 <div id="orphanList"></div>
 </details>
 <details id="ambiguous">
@@ -62,16 +68,91 @@
 <option value="clear">変更しない</option>
 <option value="create">別の予定として作成</option>
 </select>
-<button id="choose">選択</button></div>
+<button type="button" id="choose">選択</button></div>
 <small id="hint"></small>
 </div>
 <div id="rows"></div>
 <p id="empty" hidden>該当する予約はありません。</p>
 <footer>
 <div id="count" role="status"></div>
-<button id="apply" disabled>選択した内容を反映</button>
+<button type="button" id="apply" disabled>選択した内容を反映</button>
 </footer>
 </section>
+</div>
+
+<div role="tabpanel" id="panel-assist" aria-labelledby="tab-assist" hidden>
+<section class="card">
+<h2>即時カレンダー反映先</h2>
+<p id="assistTarget" class="meta">未設定（「一括同期」タブで Google に接続して同期先カレンダーを選択してください）</p>
+<small id="assistTargetId"></small>
+</section>
+
+<section id="pendingBox" class="card dangerCard" hidden>
+<div class="line"><h2>保留中の反映</h2><span id="pendingCount" class="badge conflict"></span></div>
+<small>通信エラーや未認証で保留された予約・取消の反映です。接続状態を確認して再試行できます。</small>
+<div id="pendingList"></div>
+<div class="line actionRow">
+<button type="button" id="pendingRetry">保留分を再試行</button>
+<button type="button" id="pendingDiscard" class="outline">保留を破棄</button>
+</div>
+</section>
+
+<section class="card">
+<h2>基本設定（あじさいネット）</h2>
+<div class="switchRow"><label for="optAssistEnabled">アシスト機能を有効にする</label><input type="checkbox" role="switch" id="optAssistEnabled"></div>
+<div class="switchRow"><label for="optReserveAssist">予約アシスト（人数入力・規約同意）</label><input type="checkbox" role="switch" id="optReserveAssist"></div>
+<div class="switchRow"><label for="optCancelAssist">取消アシスト（一覧ボタン・詳細遷移）</label><input type="checkbox" role="switch" id="optCancelAssist"></div>
+<div class="switchRow"><label for="optInstantSync">確定完了時にカレンダーへ即時反映</label><input type="checkbox" role="switch" id="optInstantSync"></div>
+<div class="switchRow"><label for="optShowKeys">予約一覧に予約キーを表示</label><input type="checkbox" role="switch" id="optShowKeys"></div>
+<div class="switchRow"><label for="optSameCondition">完了後に「同条件で予約」を自動クリック</label><input type="checkbox" role="switch" id="optSameCondition"></div>
+<div class="fieldGrid">
+<label>既定の利用者数<input type="number" id="optPeopleCount" min="1" max="999" inputmode="numeric"></label>
+<label>操作ペース<select id="optHumanPace">
+<option value="fast">速め</option>
+<option value="normal">標準（おすすめ）</option>
+<option value="slow">ゆっくり</option>
+</select></label>
+</div>
+<small>予約確定時は予定を追加、取消確定時は該当予定を削除します（# 保護予定は維持）。</small>
+</section>
+
+<section class="card dangerCard">
+<h2>最終確定の自動実行（任意）</h2>
+<small>初期設定では申し込み・取消しの直前で停止し、内容を目視確認してから手動で確定します。オンにすると確認操作を挟まず最終確定まで進みます。</small>
+<div class="switchRow"><label for="optAutoReserve">予約の最終確定まで自動実行</label><input type="checkbox" role="switch" id="optAutoReserve"></div>
+<div class="switchRow"><label for="optAutoCancel">取消しの最終確定まで自動実行</label><input type="checkbox" role="switch" id="optAutoCancel"></div>
+</section>
+
+<section class="card">
+<div class="line"><h2>最近の履歴</h2><button type="button" id="clearLogs" class="outline">消去</button></div>
+<div id="activityLog"></div>
+<p id="activityEmpty" class="meta">履歴はまだありません。</p>
+</section>
+<p id="assistMessage" role="status"></p>
+</div>
+
+<div role="tabpanel" id="panel-capture" aria-labelledby="tab-capture" hidden>
+<section class="card">
+<h2>ページ構造の収集（デバッグ用）</h2>
+<small>あじさいネットの各画面からフォーム、ボタン、onclick、テーブル、DOM 骨格を収集して JSON 出力します。個人情報のマスクは初期状態でオンです。</small>
+<button type="button" id="captureNow">現在のページ構造を収集</button>
+<div class="switchRow"><label for="optDebugAuto">画面遷移ごとに自動収集</label><input type="checkbox" role="switch" id="optDebugAuto"></div>
+<div class="switchRow"><label for="optDebugMask">個人情報をマスク</label><input type="checkbox" role="switch" id="optDebugMask"></div>
+<p id="captureStatus" role="status"></p>
+</section>
+
+<section class="card">
+<div class="line"><h2>収集済みスナップショット</h2><span id="captureCount" class="badge">0件</span></div>
+<div class="line actionRow">
+<button type="button" id="copyAllCaptures" class="outline">全件コピー</button>
+<button type="button" id="downloadCaptures" class="outline">JSON 出力</button>
+<button type="button" id="clearCaptures" class="outline">消去</button>
+</div>
+<div id="captureList"></div>
+<p id="captureEmpty" class="meta">収集データはまだありません。</p>
+</section>
+</div>
+
 <dialog id="confirm" aria-labelledby="confirmTitle">
 <h2 id="confirmTitle"></h2>
 <p id="summary"></p>
