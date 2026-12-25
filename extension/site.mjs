@@ -39,19 +39,20 @@ export function inspectSite(command, doc, site) {
   const displayName = doc.body.innerText.match(/利用者名[：:][ \u3000\t]*([^\r\n\t]+)/)?.[1].trim() || ''
   const source = displayName.normalize('NFKC') || body.match(/利用者名:\s*([^\r\n\t]+)/)?.[1].trim() || ''
   if (command?.action === 'detail') {
-    // 一覧の同一ドキュメント・同じ利用者・表示中の有効な予約だけを照会する。
+    // 元タブの最終一覧を維持し、検証済みページの有効な予約だけを照会する。
     if (!form || !ym) return error('予約一覧に戻って再取得してください。')
-    const endpoint = new URL(form.action, doc.URL)
-    if (osaka || !source || source !== command.source || ym?.value !== command.month ||
+    const endpoint = new URL(form.getAttribute('action') || '', doc.URL)
+    if (osaka || !source || source !== command.source || ym.value !== (command.displayedMonth ?? command.month) ||
         endpoint.origin !== new URL(doc.URL).origin ||
         !/^\/(?:ajisai\/)?yoyaku\/(?:RiyoshaYoyakuList|YoyakuQuery)\.cgi$/.test(endpoint.pathname) ||
-        !Array.from(form.querySelectorAll('tr[onclick]')).some(tr=>
+        (!command.displayedMonth && !Array.from(form.querySelectorAll('tr[onclick]')).some(tr=>
           tr.getAttribute('onclick').match(/'selectedYoyakuUniqKey',\s*'Enter',\s*'([^']+)'/)?.[1] === command.key &&
-          !tr.innerText.includes('【取消済み】')))
+          !tr.innerText.includes('【取消済み】'))))
       return error('予約詳細の照会条件が変わりました。再取得してください。')
     const data = new URLSearchParams(new doc.defaultView.FormData(form))
     data.set('action','Enter')
-    data.set('txtFunctionCode','')
+    data.set('riyoShinseiYM',command.month)
+    data.set('txtRiyoShinseiYM',command.month)
     data.set('selectedYoyakuUniqKey',command.key)
     return doc.defaultView.fetch(endpoint.href, {
       method:'POST', body:data, credentials:'same-origin', redirect:'error',
@@ -127,7 +128,18 @@ export function inspectSite(command, doc, site) {
 }
 
 export function sourceTab(tabId, site) {
-  let documentId
+  let documentId, displayedMonth
+  const listed = new Map()
+  function remember(page) {
+    if (page.kind === 'list') {
+      displayedMonth = page.month
+      for (const row of page.rows) {
+        if (row.key && !row.place.includes('【取消済み】'))
+          listed.set(row.key,{source:page.source, month:page.month})
+      }
+    }
+    return page
+  }
   return async command => {
     const run = async (cmd, id) => {
       const target = id ? { tabId, documentIds: [id] } : { tabId }
@@ -136,8 +148,13 @@ export function sourceTab(tabId, site) {
       return reply
     }
     if (command) {
+      if (command.action === 'detail') {
+        const item = listed.get(command.key)
+        if (!item || item.source !== command.source || item.month !== command.month)
+          throw Error('取得した一覧に有効な予約がありません。')
+        return (await run({...command,displayedMonth},documentId)).result
+      }
       const result = await run(command, documentId)
-      if (command.action === 'detail') return result?.result
       if (!result?.result?.clicked) throw Error('画面の操作に失敗しました。')
       const until = Date.now() + 30000
       while (Date.now() < until) {
@@ -150,7 +167,7 @@ export function sourceTab(tabId, site) {
         if (!probe?.result) throw Error('同じ予約サイトの画面を開いてください。')
         if (probe.documentId !== documentId) {
           documentId = probe.documentId
-          return (await run(null, documentId)).result
+          return remember((await run(null, documentId)).result)
         }
       }
       throw Error('画面遷移がタイムアウトしました。元タブの確認ダイアログや通信状態を確認してください。')
@@ -192,9 +209,10 @@ export async function parseRow(row, month, siteId = 'ajisai') {
     date, start, end, from: stamp(start), to: stamp(end), timeLabel: row.time.replace(/\s+/g,' ').trim(), place, genre: row.genre }
 }
 
-export async function collect(step, months, progress = () => {}, source = undefined, siteId = 'ajisai') {
+export async function collect(step, months, progress = () => {}, source = undefined, siteId = 'ajisai', lookupDate = () => undefined) {
   if (!months.length) throw Error('取得する月がありません。')
   const reservations = [], ids = new Set(), report = []
+  const pending = []
   for (const month of months) {
     let offset = 0, active = 0, counts, pages = 0
     for (;;) {
@@ -217,11 +235,9 @@ export async function collect(step, months, progress = () => {}, source = undefi
         if (ids.has(r.id)) throw Error('同じ予約キーが再出現しました。再取得してください。')
         ids.add(r.id)
         if (siteId === 'ajisai' && source) {
-          progress(month + ' ・ 予約詳細 ' + (active+1) + ' / ' + used + ' 件目を確認中')
-          const detail = await step({action:'detail', key:raw.key, month, source})
-          if (!detail?.applicationDate) throw Error('申込日が取得できません。再取得してください。')
-          r.applicationDate = detail.applicationDate
           r.riyoshaName ||= source
+          r.applicationDate = lookupDate(r)
+          if (!r.applicationDate) pending.push({r,month})
         }
         reservations.push(r)
         active++
@@ -231,6 +247,17 @@ export async function collect(step, months, progress = () => {}, source = undefi
     }
     if (active !== counts[0]) throw Error(month + ' の利用件数と取消判定が一致しません。')
     report.push({ month, pages, active, cancelled: counts[1] })
+  }
+  // 詳細照会でサーバーのページ送り状態が消えるため、全月の件数確認後に照会する。
+  for (let i = 0; i < pending.length; i += 2) {
+    progress(pending[i].month + ' ・ 全期間の予約詳細 ' + (i+1) + ' / ' + pending.length + ' 件目を確認中')
+    const batch = await Promise.allSettled(pending.slice(i,i+2).map(async ({r,month}) => {
+      const detail = await step({action:'detail', key:r.reservationId, month, source})
+      if (!detail?.applicationDate) throw Error('申込日が取得できません。再取得してください。')
+      r.applicationDate = detail.applicationDate
+    }))
+    const failure = batch.find(result => result.status === 'rejected')
+    if (failure) throw failure.reason
   }
   return { reservations, report }
 }

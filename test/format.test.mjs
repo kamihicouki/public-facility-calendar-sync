@@ -39,11 +39,14 @@ test('詳細照会は表示中の予約に限定し、曜日・ゼロ埋め・�
   let html='<td>申込日：</td><td>2026年 01月 02日（金）</td>'
   const doc={body:{innerText:'利用者名：団体Ａ'},URL:sites[0].root+'menu/Menu.cgi',characterSet:'UTF-8',
     querySelector:q=>q.includes('RiyoshaYoyakuList')?{
-      action:sites[0].root+'yoyaku/RiyoshaYoyakuList.cgi',
+      action:{name:'action',value:''},
+      getAttribute:name=>name==='action'?'/ajisai/yoyaku/RiyoshaYoyakuList.cgi':null,
       querySelector:()=>({value:page.month}),
       querySelectorAll:()=>[{innerText:'利用',getAttribute:()=>`oneClickSubmit('selectedYoyakuUniqKey','Enter','${row.key}')`}]
     }:null,
     defaultView:{FormData:class extends FormData { constructor(){super()} },fetch:async(url,opts)=>{
+      assert.equal(url,sites[0].root+'yoyaku/RiyoshaYoyakuList.cgi')
+      assert.equal(opts.body.has('txtFunctionCode'),false)
       assert.equal(opts.body.get('action'),'Enter')
       assert.equal(opts.body.get('selectedYoyakuUniqKey'),row.key)
       assert.equal(opts.redirect,'error')
@@ -56,4 +59,43 @@ test('詳細照会は表示中の予約に限定し、曜日・ゼロ埋め・�
   assert.ok((await run()).error)
   html='<input type="password">'
   assert.ok((await run()).error)
+})
+
+import { applicationDates } from '../extension/calendar.mjs'
+
+test('同じ利用者・予約の生成済み申込日だけを再利用し、取消と取得済みの詳細POSTを省く',async()=>{
+  const date='2026年10月1日(木)'
+  const {reservations:[r]}=await read({applicationDate:date})
+  const meta={facilityAccount:'owner',facilitySite:'ajisai',ajisaiId:r.id,ajisaiSource:'v1'}
+  const event={...fields(r),id:r.id,extendedProperties:{private:meta}}
+  const lookup=applicationDates([event],'owner')
+  assert.equal(lookup(r),date)
+  const result=await collect(async cmd=>{
+    assert.equal(cmd.action,'show')
+    return page
+  },[page.month],()=>{},page.source,'ajisai',lookup)
+  assert.deepEqual(result.reservations,[r])
+  assert.equal(applicationDates([event],'another')(r),undefined)
+  for(const diff of [{status:'cancelled'},{id:'other'},{extendedProperties:{}},
+    {description:event.description.replace(row.key,'other')},
+    {description:event.description.replace(row.displayName,'別団体')},
+    {description:event.description.replace(date,'2026年2月30日(月)')},
+    {description:event.description.replace(date,'2026年10月1日(金)')},
+    {description:event.description.replace('申込日:', '\n申込日:')}]){
+    assert.equal(applicationDates([{...event,...diff}],'owner')(r),undefined)
+  }
+})
+
+test('詳細は最大2件ずつ取得し、完了順が逆でも一覧順を維持する',async()=>{
+  let running=0,peak=0
+  const rows=['a','b','c'].map(key=>({...row,key}))
+  const result=await collect(async cmd=>{
+    if(cmd.action==='show')return {...page,counts:[3,0],range:[3,1,3],rows}
+    peak=Math.max(peak,++running)
+    if(cmd.key==='a')await new Promise(resolve=>setImmediate(resolve))
+    running--
+    return {applicationDate:cmd.key}
+  },[page.month],()=>{},page.source)
+  assert.equal(peak,2)
+  assert.deepEqual(result.reservations.map(r=>r.applicationDate),['a','b','c'])
 })

@@ -142,3 +142,21 @@ test('旧形式の同期予定を同じIDで更新し、再照合では変更な
     else assert.equal(plan([{...r,place:'青空体育館 / 体育室Ｂ'}],[updated])[0].kind,'update')
   }
 })
+
+test('月別の全ページを確認してから詳細へ進み、後続月の件数が不正なら詳細も開始しない',async()=>{
+  for(const invalid of [true,false]){
+    const calls=[]
+    const run=()=>collect(async cmd=>{
+      calls.push(cmd.action)
+      if(cmd.action==='detail'){
+        assert.equal(cmd.month,'202701')
+        return {applicationDate:'2026年10月1日(木)'}
+      }
+      if(cmd.month==='202702')return {...page(),source:'A',month:'202702',next:false,counts:[0,0],range:null,rows:invalid?[raw]:[]}
+      return {...page(cmd.action==='next'?50:0),source:'A'}
+    },['202701','202702'],()=>{},'A')
+    if(invalid)await assert.rejects(run(),/不一致/)
+    else assert.equal((await run()).reservations.length,58)
+    assert.deepEqual(calls,['show','next','show',...Array(invalid?0:58).fill('detail')])
+  }
+})
