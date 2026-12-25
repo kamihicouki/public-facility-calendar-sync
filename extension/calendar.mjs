@@ -48,6 +48,7 @@ export function google(token, request = fetch) {
       const path = endpoint(id)
       const r = row.reservation
       const extendedProperties = { private: { ajisaiId:r.id, ajisaiSource:"v1", facilitySite:r.siteId || "ajisai", facilityAccount:r.account } }
+      if (row.kind === 'overwrite') extendedProperties.private.facilityFullSync = 'v1'
       if (choice === 'create') return call(path, 'POST', { id:r.id, ...fields(r), extendedProperties })
       const e = row.candidates.find(item => item.id === choice)
       if (!e || !e.etag || !editable(e) || (marker(e) && marker(e) !== r.id))
@@ -312,9 +313,10 @@ export function applicationDates(events, account) {
   for (const e of events) {
     const meta = e.extendedProperties?.private
     if (!account || meta?.facilityAccount !== account || meta.facilitySite !== 'ajisai' ||
-        meta.ajisaiSource !== 'v1' || meta.ajisaiId !== e.id || e.status === 'cancelled') continue
+        meta.ajisaiSource !== 'v1' || !meta.ajisaiId ||
+        (meta.ajisaiId !== e.id && meta.facilityFullSync !== 'v1') || e.status === 'cancelled') continue
     const block = e.description?.split(/\r?\n\s*\r?\n/)[0]
-    if (block?.startsWith(heading+'\n')) index.set(e.id,block)
+    if (block?.startsWith(heading+'\n')) index.set(meta.ajisaiId,index.has(meta.ajisaiId) ? null : block)
   }
   return r => {
     const block = index.get(r.id)

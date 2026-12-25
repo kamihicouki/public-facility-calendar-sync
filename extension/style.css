@@ -134,3 +134,8 @@ label.event{display:flex;align-items:flex-start;gap:10px;cursor:pointer;margin-t
 #dedication{margin:10px 0;cursor:pointer}
 #dedicated{width:16px;height:16px;flex:none;margin:0}
 #keyword,#region{margin:8px 0}
+
+#fullPanel{margin-top:12px}
+#fullReview{margin-top:10px;width:100%;color:#952d20;border-color:#d7a59a}
+#fullConsent{padding:10px 0;color:#952d20}
+#fullAgree{width:auto;display:inline;margin:0 6px 0 0}

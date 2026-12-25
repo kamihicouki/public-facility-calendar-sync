@@ -1,5 +1,5 @@
 import { collect, sourceTab } from './site.mjs'
-import { mirror, checkPreview } from './calendar.mjs'
+import { mirror, checkPreview, verifyFullPlan } from './calendar.mjs'
 
 const reuseLimit = 15 * 60 * 1000
 
@@ -15,15 +15,27 @@ export async function verifyBeforeWrite(session, api, status, now = Date.now, ge
     throw Error('元の予約一覧または利用者が変わりました。')
 
   const age = now() - collectedAt
-  if (deleting && (!Number.isFinite(collectedAt) || !(age >= 0 && age <= reuseLimit))) {
-    const latest = await collect(step, months, msg => status('削除前の再確認　' + msg), source, session.site?.id)
+  if (session.full || deleting && (!Number.isFinite(collectedAt) || !(age >= 0 && age <= reuseLimit))) {
+    // 詳細照会で失われたページ送り状態を公式の照会入口から復元する。
+    if (session.full) {
+      const reopened = await step({action:'refreshList'})
+      if (reopened.kind !== 'list' || reopened.source !== source || !months.every(m=>reopened.months.includes(m)))
+        throw Error('予約一覧の利用者または取得期間が変わりました。')
+    }
+    const dates = new Map(reservations.map(r=>[r.id,r.applicationDate]))
+    const latest = await collect(step, months, msg => status('反映前の再確認　' + msg), source, session.site?.id, r=>dates.get(r.id))
     if (session.account) for (const row of latest.reservations) row.account = session.account
+    const counts = report => report.map(({month,pages,active,cancelled})=>[month,pages,active,cancelled])
     if (JSON.stringify(latest.reservations) !== JSON.stringify(reservations) ||
-        JSON.stringify(latest.report) !== JSON.stringify(session.report))
+        JSON.stringify(counts(latest.report)) !== JSON.stringify(counts(session.report)))
       throw Error('予約情報が変わりました。再取得してください。')
   }
   // 予約一覧の経過時間にかかわらず、Google 側は必ず再照合する。
   status('既存予定の変更を確認中…')
   const events = await api.events(id, months)
+  if (session.full) {
+    if (!session.dedicated) throw Error('専用のカレンダーを選択してください。')
+    verifyFullPlan(session,events)
+  }
   checkPreview(session, mirror(reservations, events, months, session.site?.id, session.dedicated, session.account))
 }
