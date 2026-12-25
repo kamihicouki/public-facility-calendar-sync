@@ -51,14 +51,15 @@ function build() {
   }
   console.log(manifest.version,out)
 }
-build()
 if (process.argv.includes('--watch')) {
   let timer
   const changed = () => {
     clearTimeout(timer)
     timer = setTimeout(()=>{try { build() } catch (err) { console.error(err.message) }},400)
   }
-  watch(src,{recursive:true},changed)
+  watch(src,changed)
+  watch(join(src,'icons'),changed)
   watch(root,(_,name)=>{if (name==='manifest.template.json') changed()})
   watch(join(root,'scripts'),(_,name)=>{if (name==='reload.js') changed()})
 }
+build()
