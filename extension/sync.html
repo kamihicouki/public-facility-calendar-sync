@@ -44,6 +44,11 @@
 <small id="source"></small>
 <div class="line"><h2 id="target"></h2><button type="button" id="edit" class="outline">条件変更</button></div>
 <details><summary id="totals"></summary><div id="report"></div><small id="targetId"></small></details>
+<section id="fullPanel" class="card dangerCard" hidden>
+<h2>専用カレンダーの完全同期</h2>
+<small>選択期間の全予定を予約に合わせます。手入力・CSV・要確認の予定も対象です。先頭が # または ＃ の予定は残します。</small>
+<button type="button" class="outline" id="fullReview">完全同期の内容を確認</button>
+</section>
 <section id="cleanup" hidden>
 <div class="line"><h2>カレンダーの予定</h2><span id="protectedCount"></span></div>
 <p id="zero"></p>
@@ -160,7 +165,8 @@
 <p id="warning"></p>
 <div id="deleteList"></div>
 </div>
-<form method="dialog" class="line"><button class="outline" value="cancel" autofocus>戻る</button><button value="yes" id="commit">反映する</button></form>
+<label id="fullConsent" hidden><input type="checkbox" id="fullAgree">この期間の上書き・作成・削除の内容を確認しました</label>
+<form method="dialog" class="line"><button class="outline" value="cancel" autofocus>戻る</button><button type="button" value="yes" id="commit">反映する</button></form>
 </dialog>
 </main>
 <script type="module" src="sync.mjs"></script>

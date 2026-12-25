@@ -48,11 +48,13 @@ export function google(token, request = fetch) {
       const path = endpoint(id)
       const r = row.reservation
       const extendedProperties = { private: { ajisaiId:r.id, ajisaiSource:"v1", facilitySite:r.siteId || "ajisai", facilityAccount:r.account } }
+      if (row.kind === 'overwrite') extendedProperties.private.facilityFullSync = 'v1'
       if (choice === 'create') return call(path, 'POST', { id:r.id, ...fields(r), extendedProperties })
       const e = row.candidates.find(item => item.id === choice)
       if (!e || !e.etag || !editable(e) || (marker(e) && marker(e) !== r.id))
         throw Error('対象外の予定です。')
-      const patch = row.kind === 'update' ? fields(r,e) : { extendedProperties }
+      const patch = row.kind === 'overwrite' ? { ...fields(r), extendedProperties } :
+        row.kind === 'update' ? fields(r,e) : { extendedProperties }
       return call(path + '/' + encodeURIComponent(e.id), 'PATCH', patch, e.etag)
     },
     createRaw: (id, body) => call(endpoint(id), 'POST', body)
@@ -311,9 +313,10 @@ export function applicationDates(events, account) {
   for (const e of events) {
     const meta = e.extendedProperties?.private
     if (!account || meta?.facilityAccount !== account || meta.facilitySite !== 'ajisai' ||
-        meta.ajisaiSource !== 'v1' || meta.ajisaiId !== e.id || e.status === 'cancelled') continue
+        meta.ajisaiSource !== 'v1' || !meta.ajisaiId ||
+        (meta.ajisaiId !== e.id && meta.facilityFullSync !== 'v1') || e.status === 'cancelled') continue
     const block = e.description?.split(/\r?\n\s*\r?\n/)[0]
-    if (block?.startsWith(heading+'\n')) index.set(e.id,block)
+    if (block?.startsWith(heading+'\n')) index.set(meta.ajisaiId,index.has(meta.ajisaiId) ? null : block)
   }
   return r => {
     const block = index.get(r.id)
@@ -326,4 +329,62 @@ export function applicationDates(events, account) {
     if (d.getUTCMonth() === +m[2]-1 && d.getUTCDate() === +m[3] &&
         '日月火水木金土'[d.getUTCDay()] === m[4] && d.toISOString().slice(0,10) <= r.date) return date
   }
+}
+
+// 専用カレンダーの全件照合。通常の選択状態や絞り込みは参照しない。
+export function fullPlan(reservations, events, months, account) {
+  if (!account || !months.length || reservations.some(r=>r.siteId !== 'ajisai' ||
+      r.account !== account || !months.includes(r.date.slice(0,7).replace('-',''))))
+    throw Error('対象の利用者と取得期間を確認してください。')
+  const live = events.filter(e=>e.status !== 'cancelled')
+  const scope = live.filter(e=>inMonths(e,months))
+  const rows = plan(reservations,scope)
+  const links = uniqueLinks(rows)
+  const keep = new Set()
+  const writes = []
+  let unchanged = 0
+  for (const [i,row] of rows.entries()) {
+    const r = row.reservation
+    const linked = e => e.id === r.id || marker(e) === r.id
+    if (live.some(e=>linked(e) && !inMonths(e,months)))
+      throw Error('期間外に関連付け済みの予定があります。期間を広げて再取得してください。')
+    const matches = scope.filter(linked)
+    if (matches.some(protectedTitle)) continue
+    const target = matches.find(e=>e.id===r.id) || matches.find(editable) ||
+      row.candidates.find(e=>e.id===links[i])
+    if (!target) {
+      if (matches.length) throw Error('上書きできない関連付け済み予定があります。対象の予定を確認してください。')
+      writes.push({row,choice:'create'})
+      continue
+    }
+    if (keep.has(target.id) || !editable(target) || target.etag === '*' ||
+        (marker(target) && marker(target)!==r.id)) throw Error('上書き先の予定を一意に特定できません。')
+    keep.add(target.id)
+    const meta = target.extendedProperties?.private
+    const expected = fields(r)
+    if (marker(target)===r.id && meta.facilityAccount===account && meta.facilitySite==='ajisai' &&
+        meta.ajisaiSource==='v1' && sameTime(r,target) &&
+        ['summary','location','description','colorId'].every(k=>target[k]===expected[k])) {
+      unchanged++
+      continue
+    }
+    writes.push({row:{reservation:r,kind:'overwrite',candidates:[target]},choice:target.id})
+  }
+  const protectedCount = scope.filter(protectedTitle).length
+  for (const event of scope) {
+    if (protectedTitle(event) || keep.has(event.id)) continue
+    if (!canRemove(event,months) || event.locked || (event.eventType && event.eventType!=='default'))
+      throw Error('削除できない予定があります。先頭に # を付けて保護するか、対象期間を変更してください。')
+    writes.push({choice:'delete',event})
+  }
+  return {writes,protectedCount,unchanged}
+}
+
+export function verifyFullPlan(session,events) {
+  const fresh = fullPlan(session.rows.map(row=>row.reservation),events,session.months,session.account)
+  const signature = writes => writes.map(({choice,row,event})=>
+    JSON.stringify([choice,row?.reservation.id,event?.id,event?.etag,row?.kind==='overwrite' && row.candidates[0].etag])).sort()
+  if (JSON.stringify(signature(session.confirmed)) !== JSON.stringify(signature(fresh.writes)) ||
+      session.full.protectedCount !== fresh.protectedCount)
+    throw Error('完全同期の対象が変わりました。再取得してください。')
 }

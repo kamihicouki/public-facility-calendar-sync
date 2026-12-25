@@ -81,6 +81,7 @@ export function inspectSite(command, doc, site) {
     if (command.action === 'continue' && paused)
       link = doc.querySelector('form[name="menu.PauseRiyoshaInfo.Form"] a[onclick*="Continue"]')
     if (command.action === 'menu' && !form) link = menu
+    if (command.action === 'refreshList' && form && !osaka) link = menu
     if (command.action === 'back' && !form) link = back
     if (command.action === 'show' && ym && size && (order || osaka)) {
       ym.value = Array.from(ym.options).find(o=>monthOf(o)===command.month)?.value ?? ''

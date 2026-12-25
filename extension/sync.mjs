@@ -2,7 +2,7 @@ import { verifyBeforeWrite } from './preflight.mjs'
 import { monthPicker, monthLabel } from './months.mjs'
 import { authorize, validClientId } from './auth.mjs'
 import { siteFor, sourceTab, openList, collect } from './site.mjs'
-import { applicationDates, fields, accountTag, google, mirror, actionsFor, editable, bulkChoices } from './calendar.mjs'
+import { fullPlan, applicationDates, fields, accountTag, google, mirror, actionsFor, editable, bulkChoices } from './calendar.mjs'
 import { findRegions, matches } from './regions.mjs'
 import { DEFAULT_SETTINGS, STORAGE_KEYS, normalizeSettings } from './settings.mjs'
 
@@ -367,6 +367,7 @@ function preview(id,tabId,source,report,result,collectedAt,site) {
   $('keyword').value = ''
   session = {readOnly:site.id !== 'ajisai' || !source,id,tabId,source,report,collectedAt,site,...result,categories,manual:new Set()}
   $('source').textContent = '同期元　'+site.name + (source ? ' ／ '+source : '（利用者名の表示なし）')
+  $('fullPanel').hidden = session.readOnly || !session.dedicated
   showRemovals()
   if (session.readOnly) $('cleanup').hidden = true
   $('tools').hidden = !rows.length
@@ -411,30 +412,53 @@ action('scan', async () => {
   const dedicated = $('dedicated').checked
   for (const r of reservations) r.account = account
   const result = mirror(reservations,events,months,site.id,dedicated,account)
+  result.events = events
   result.account = account
   result.dedicated = dedicated
   preview(id,tab.id,list.source,report,result,collectedAt,site)
   if (session.readOnly) return status('この入口または利用者名のない一覧は照合のみです。予定の変更や削除は行いません。')
   status((list.paused ? '一時停止のお知らせから照会しました。' : '') + '取得完了。まだ書き込んでいません。')
 })
-$('apply').onclick = () => {
-  const writes = selected()
+$('fullAgree').onchange = () => { $('commit').disabled = !$('fullAgree').checked }
+$('fullReview').onclick = () => {
+  if (!session?.dedicated || session.readOnly) return
+  try {
+    const full = fullPlan(session.rows.map(row=>row.reservation),session.events,session.months,session.account)
+    if (!full.writes.length) return status('完全同期の差分はありません。保護 '+full.protectedCount+'件。')
+    confirmWrites(full.writes,full)
+  } catch (err) {
+    status(err.message,true)
+  }
+}
+$('apply').onclick = () => confirmWrites(selected())
+function confirmWrites(writes,full=null) {
   if (!writes.length) return
   const removals = writes.filter(w=>w.event)
   const n = removals.length
   const warnings = []
-  if (writes.some(w=>w.choice==='create' || (w.row?.kind==='update' && w.choice===w.row.reservation.id)))
+  session.full = full
+  $('fullConsent').hidden = !full
+  $('fullAgree').checked = false
+  $('commit').disabled = !!full
+  if (full) {
+    warnings.push('絞り込みと個別選択は適用されません。手入力・CSV・要確認・別利用者の予定も含みます。')
+    warnings.push('件名・日時・場所・色・説明欄を予約内容で上書きします。説明欄の追記も消えます。予約ID・利用者名・申込日・料金・支払方法は共有相手にも表示されます。')
+    warnings.push('期間内に開始する不要な予定は、作成と上書きが成功した後に削除します。')
+    const empty = session.report.filter(r=>!r.active).map(r=>monthLabel(+r.month.slice(0,4)*12 + +r.month.slice(4)-1))
+    if (empty.length) warnings.push(empty.join('、')+' の利用予約は0件です。')
+  }
+  if (!full && writes.some(w=>w.choice==='create' || (w.row?.kind==='update' && w.choice===w.row.reservation.id)))
     warnings.push('説明欄に予約ID、利用者名、申込日、料金・申込状態・支払方法を記載します。共有相手にも表示されます。')
-  if (session.views.some(v=>v.box.hidden && v.select.value))
+  if (!full && session.views.some(v=>v.box.hidden && v.select.value))
     warnings.push('絞り込みで非表示の予約も反映します。')
   if (n) {
-    if ($('zero').textContent) warnings.unshift($('zero').textContent)
-    warnings.push('予約の取得から15分以内は一覧を再取得しません。予約を変更した場合は再度照合してください。')
-    warnings.push('以下の予定を削除します。同期先と内容をご確認ください。')
+    if (!full && $('zero').textContent) warnings.unshift($('zero').textContent)
+    if (!full) warnings.push('予約の取得から15分以内は一覧を再取得しません。予約を変更した場合は再度照合してください。')
+    if (!full) warnings.push('以下の予定を削除します。同期先と内容をご確認ください。')
     if (removals.some(w=>w.event.attendees?.length || w.event.attendeesOmitted))
       warnings.push('参加者にも影響する予定が含まれます。')
   }
-  if (writes.some(w=>w.choice==='create' && w.row.kind!=='new')) warnings.push('既存予定や CSV と重複する可能性があります。')
+  if (!full && writes.some(w=>w.choice==='create' && w.row.kind!=='new')) warnings.push('既存予定や CSV と重複する可能性があります。')
   if (writes.some(w=>w.row?.kind==='update')) warnings.push('更新はタイトル・場所・日時を置き換えます。')
   $('confirmTitle').textContent = n ? n+'件の予定を削除します' : '反映内容の確認'
   $('confirm').classList.toggle('danger',!!n)
@@ -446,12 +470,33 @@ $('apply').onclick = () => {
     return item
   }))
   $('commit').textContent = n ? n+'件を削除して同期' : '反映する'
+  if (full) {
+    const created = writes.filter(w=>w.choice==='create').length
+    $('confirmTitle').textContent = '完全同期の確認'
+    $('confirm').classList.add('danger')
+    $('summary').textContent = [$('source').textContent,'同期先　'+$('target').textContent,session.id,
+      $('totals').textContent,'上書き '+(writes.length-created-n)+'　作成 '+created+'　削除 '+n,
+      '変更なし '+full.unchanged+'　# 保護 '+full.protectedCount].join('\n')
+    $('deleteList').replaceChildren(...writes.map(({event,row,choice})=>{
+      const box = element('div','','event')
+      box.append(element('strong',event?'削除':choice==='create'?'作成':'上書き'))
+      if (event) box.append(eventInfo(event))
+      else {
+        if (choice!=='create') box.append(eventInfo(row.candidates[0]))
+        const next = fields(row.reservation)
+        box.append(element('strong','→ '+next.summary),element('small',describe(next)),element('small',next.description))
+      }
+      return box
+    }))
+    $('commit').textContent = n ? n+'件を削除して完全同期' : '完全同期する'
+  }
   session.confirmed = writes
   $('confirm').showModal()
   $('confirmBody').scrollTop = 0
   $('summary').scrollTop = 0
 }
 action('commit', async () => {
+  if (session.full && (!$('fullAgree').checked || !session.dedicated)) return
   $('confirm').close()
   const { id, months, confirmed } = session
   const deletes = confirmed.filter(w=>w.event).length
@@ -467,8 +512,14 @@ action('commit', async () => {
     }
     status(++done + ' / ' + confirmed.length + ' 件完了')
   }
+  const full = session.full
+  if (full) {
+    status('完全同期後の差分を確認中…')
+    const after = fullPlan(session.rows.map(row=>row.reservation),await api.events(id,months),months,session.account)
+    if (after.writes.length) throw Error(done+'件を反映しましたが、差分が残っています。再取得してください。')
+  }
   reset()
-  status(done+'件を反映しました（削除 '+deletes+'件）。')
+  status(done+'件を反映しました（削除 '+deletes+'件）。'+(full?' 完全同期後の差分は0件です。':''))
 })
 
 const settingBindings = [
